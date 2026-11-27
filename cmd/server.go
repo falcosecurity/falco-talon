@@ -190,13 +190,10 @@ func newHTTPHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/metrics", metrics.Handler())
 
-	handleFunc := func(pattern string, handlerFunc func(http.ResponseWriter, *http.Request)) {
-		otelHandler := otelhttp.WithRouteTag(pattern, http.HandlerFunc(handlerFunc))
-		mux.Handle(pattern, otelHandler)
-	}
-
-	handleFunc("/", handler.MainHandler)
-	handleFunc("/healthz", handler.HealthHandler)
+	// otelhttp takes the route from the ServeMux pattern (Request.Pattern)
+	// for the metrics http.route attribute and the span name.
+	mux.HandleFunc("/", handler.MainHandler)
+	mux.HandleFunc("/healthz", handler.HealthHandler)
 
 	otelHandler := otelhttp.NewHandler(
 		mux,
