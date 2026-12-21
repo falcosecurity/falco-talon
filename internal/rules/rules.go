@@ -370,8 +370,12 @@ func extractActionsRules(files []string) (*[]*Action, *[]*Rule, error) {
 				}
 				i.Notifiers = append(i.Notifiers, l.Notifiers...)
 				i.Match.OutputFields = append(i.Match.OutputFields, l.Match.OutputFields...)
-				i.Match.Priority = l.Match.Priority
-				i.Match.Source = l.Match.Source
+				if l.Match.Priority != "" {
+					i.Match.Priority = l.Match.Priority
+				}
+				if l.Match.Source != "" {
+					i.Match.Source = l.Match.Source
+				}
 				i.Match.Rules = append(i.Match.Rules, l.Match.Rules...)
 				i.Match.Tags = append(i.Match.Tags, l.Match.Tags...)
 				i.Actions = append(i.Actions, l.Actions...)
