@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/falcosecurity/falco-talon/internal/events"
 )
 
 func TestExtractActionsRulesReportsTheBrokenFileName(t *testing.T) {
@@ -95,5 +97,32 @@ func TestExtractActionsRulesMergesOutputParametersIntoActionsWithoutPanicking(t 
 
 	if len(*rules) != 1 {
 		t.Fatalf("expected 1 rule, got %d", len(*rules))
+	}
+}
+
+func TestParseRulesAcceptsFalcoTagsWithHyphens(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	rulesFile := filepath.Join(tmpDir, "rules.yaml")
+	if err := os.WriteFile(rulesFile, []byte(`
+- rule: Clear Log Activities
+  match:
+    tags:
+      - NIST_800-53_AU-10
+  actions:
+    - action: Terminate
+      actionner: kubernetes:terminate
+`), 0o600); err != nil {
+		t.Fatalf("write rules file: %v", err)
+	}
+
+	parsed := ParseRules([]string{rulesFile})
+	if parsed == nil {
+		t.Fatal("expected rules with the hyphenated Falco tag NIST_800-53_AU-10 to be valid")
+	}
+
+	event := &events.Event{Tags: []any{"maturity_stable", "T1070", "NIST_800-53_AU-10"}}
+	if !(*parsed)[0].CompareRule(event) {
+		t.Fatal("expected the rule to match an event carrying the tag")
 	}
 }
