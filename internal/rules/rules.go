@@ -197,20 +197,10 @@ func ParseRules(files []string) *[]*Rule {
 			rule.Match.TagsC = append(rule.Match.TagsC, t)
 		}
 		for _, j := range rule.Match.OutputFields {
-			t := strings.Split(strings.ReplaceAll(strings.ReplaceAll(j, operatorNotEqual, "!"), ", ", ","), ",")
 			o := []outputfield{}
-			for _, k := range t {
-				if strings.Contains(k, "=") {
-					p := strings.Split(k, "=")
-					if len(p) == 2 {
-						o = append(o, outputfield{p[0], "=", strings.ReplaceAll(p[1], `"`, "")})
-					}
-				}
-				if strings.Contains(k, "!") {
-					p := strings.Split(k, "!")
-					if len(p) == 2 {
-						o = append(o, outputfield{p[0], operatorNotEqual, strings.ReplaceAll(p[1], `"`, "")})
-					}
+			for _, k := range strings.Split(strings.ReplaceAll(j, ", ", ","), ",") {
+				if f, ok := parseOutputField(k); ok {
+					o = append(o, f)
 				}
 			}
 			rule.Match.OutputFieldsC = append(rule.Match.OutputFieldsC, o)
@@ -231,6 +221,20 @@ func ParseRules(files []string) *[]*Rule {
 	rules = r
 
 	return rules
+}
+
+// parseOutputField splits a condition at its first operator, the value can contain '=' and '!' too
+func parseOutputField(condition string) (outputfield, bool) {
+	key, value, found := strings.Cut(condition, "=")
+	if !found {
+		return outputfield{}, false
+	}
+	comparator := "="
+	if strings.HasSuffix(key, "!") {
+		key = strings.TrimSuffix(key, "!")
+		comparator = operatorNotEqual
+	}
+	return outputfield{key, comparator, strings.ReplaceAll(value, `"`, "")}, true
 }
 
 func extractActionsRules(files []string) (*[]*Action, *[]*Rule, error) {
