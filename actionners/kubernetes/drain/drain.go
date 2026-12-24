@@ -264,14 +264,13 @@ func (a Actionner) RunWithClient(client k8s.Client, event *events.Event, action 
 							return
 						}
 					case "percent":
-						healthyReplicasValue, err := k8s.GetHealthyReplicasCount(replicaSet)
-						minHealthyReplicasAbsoluteValue := int64(float64(minHealthyReplicasValue) / 100.0 * float64(healthyReplicasValue))
+						healthyReplicasPercent, err := k8s.GetHealthyReplicasPercent(replicaSet)
 						if err != nil {
 							utils.PrintLog(utils.WarningStr, utils.LogLine{Message: fmt.Sprintf("error getting health replicas count for pod '%v': %v", p.Name, err)})
 							atomic.AddInt32(&otherErrorsCount, 1)
 							return
 						}
-						if healthyReplicasValue < minHealthyReplicasAbsoluteValue {
+						if healthyReplicasPercent < minHealthyReplicasValue {
 							atomic.AddInt32(&ignoredPodsCount, 1)
 							return
 						}
