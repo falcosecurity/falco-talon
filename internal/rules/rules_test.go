@@ -100,6 +100,53 @@ func TestExtractActionsRulesMergesOutputParametersIntoActionsWithoutPanicking(t 
 	}
 }
 
+func TestParseRulesKeepsOutputFieldsWithOperatorsInTheValue(t *testing.T) {
+	tests := []struct {
+		name      string
+		condition string
+		value     string
+		matches   bool
+	}{
+		{"equal, same value", `proc.cmdline="curl --max-time=5 evil.com"`, "curl --max-time=5 evil.com", true},
+		{"equal, other value", `proc.cmdline="curl --max-time=5 evil.com"`, "nginx -g daemon off", false},
+		{"equal, != in the value", `proc.cmdline="test a!=b"`, "test a!=b", true},
+		{"equal, != in the value, other value", `proc.cmdline="test a!=b"`, "nginx", false},
+		{"equal, ! in the value", `proc.cmdline="echo hi!"`, "echo hi!", true},
+		{"not equal, same value", `proc.cmdline!="java -Denv=prod"`, "java -Denv=prod", false},
+		{"not equal, other value", `proc.cmdline!="java -Denv=prod"`, "nginx", true},
+		{"two conditions, second one is false", `proc.cmdline="java -Denv=prod", k8s.ns.name=other`, "java -Denv=prod", false},
+		{"two conditions, both are true", `proc.cmdline="java -Denv=prod", k8s.ns.name=shop`, "java -Denv=prod", true},
+		{"empty value", `proc.cmdline=`, "", true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rulesFile := filepath.Join(t.TempDir(), "rules.yaml")
+			if err := os.WriteFile(rulesFile, []byte(`
+- rule: Repro
+  match:
+    output_fields:
+      - '`+tt.condition+`'
+  actions:
+    - action: Terminate
+      actionner: kubernetes:terminate
+`), 0o600); err != nil {
+				t.Fatalf("write rules file: %v", err)
+			}
+
+			parsed := ParseRules([]string{rulesFile})
+			if parsed == nil {
+				t.Fatal("expected the rule to be valid")
+			}
+
+			event := &events.Event{OutputFields: map[string]any{"proc.cmdline": tt.value, "k8s.ns.name": "shop"}}
+			if got := (*parsed)[0].CompareRule(event); got != tt.matches {
+				t.Fatalf("condition %s, value %q: expected match %v, got %v", tt.condition, tt.value, tt.matches, got)
+			}
+		})
+	}
+}
+
 func TestParseRulesAcceptsFalcoTagsWithHyphens(t *testing.T) {
 	tmpDir := t.TempDir()
 
