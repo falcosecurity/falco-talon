@@ -612,6 +612,22 @@ func GetHealthyReplicasCount(replicaset *appsv1.ReplicaSet) (int64, error) {
 	return healthyReplicas, nil
 }
 
+// GetHealthyReplicasPercent returns the ready replicas as a percentage of the desired replicas, rounded down
+func GetHealthyReplicasPercent(replicaset *appsv1.ReplicaSet) (int64, error) {
+	healthyReplicas, err := GetHealthyReplicasCount(replicaset)
+	if err != nil {
+		return 0, err
+	}
+	desiredReplicas := int64(1) // default value of the Kubernetes API
+	if replicaset.Spec.Replicas != nil {
+		desiredReplicas = int64(*replicaset.Spec.Replicas)
+	}
+	if desiredReplicas <= 0 {
+		return 100, nil
+	}
+	return healthyReplicas * 100 / desiredReplicas, nil
+}
+
 func GetContainers(pod *corev1.Pod) []string {
 	c := make([]string, 0)
 	for _, i := range pod.Spec.Containers {

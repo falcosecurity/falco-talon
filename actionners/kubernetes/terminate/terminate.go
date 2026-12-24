@@ -205,7 +205,7 @@ func (a Actionner) Run(event *events.Event, action *rules.Action) (utils.LogLine
 					}, nil, nil
 				}
 			case "percent":
-				healthyReplicasPercent, err2 := k8s.GetHealthyReplicasCount(replicaSet)
+				healthyReplicasPercent, err2 := k8s.GetHealthyReplicasPercent(replicaSet)
 				if err2 != nil {
 					return utils.LogLine{
 						Objects: objects,
