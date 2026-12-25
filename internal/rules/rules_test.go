@@ -126,3 +126,56 @@ func TestParseRulesAcceptsFalcoTagsWithHyphens(t *testing.T) {
 		t.Fatal("expected the rule to match an event carrying the tag")
 	}
 }
+
+func TestExtractActionsRulesKeepsListParametersFlatWhenOverridden(t *testing.T) {
+	t.Parallel()
+
+	tmpDir := t.TempDir()
+
+	baseRulesFile := filepath.Join(tmpDir, "base-rules.yaml")
+	if err := os.WriteFile(baseRulesFile, []byte(`
+- action: Disable outbound connections
+  actionner: kubernetes:networkpolicy
+  parameters:
+    allow_namespaces:
+      - default
+  output:
+    target: aws:s3
+    parameters:
+      bucket: base-bucket
+`), 0o600); err != nil {
+		t.Fatalf("write base rules file: %v", err)
+	}
+
+	overrideRulesFile := filepath.Join(tmpDir, "override-rules.yaml")
+	if err := os.WriteFile(overrideRulesFile, []byte(`
+- action: Disable outbound connections
+  parameters:
+    allow_cidr:
+      - 192.168.0.0/16
+      - 172.16.0.0/12
+  output:
+    parameters:
+      tags:
+        - talon
+`), 0o600); err != nil {
+		t.Fatalf("write override rules file: %v", err)
+	}
+
+	actions, _, err := extractActionsRules([]string{baseRulesFile, overrideRulesFile})
+	if err != nil {
+		t.Fatalf("extract rules: %v", err)
+	}
+
+	action := (*actions)[0]
+
+	cidr, ok := action.Parameters["allow_cidr"].([]any)
+	if !ok || len(cidr) != 2 || cidr[0] != "192.168.0.0/16" || cidr[1] != "172.16.0.0/12" {
+		t.Fatalf("expected allow_cidr to be [192.168.0.0/16 172.16.0.0/12], got %#v", action.Parameters["allow_cidr"])
+	}
+
+	tags, ok := action.Output.Parameters["tags"].([]any)
+	if !ok || len(tags) != 1 || tags[0] != "talon" {
+		t.Fatalf("expected output tags to be [talon], got %#v", action.Output.Parameters["tags"])
+	}
+}

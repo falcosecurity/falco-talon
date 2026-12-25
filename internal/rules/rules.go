@@ -303,7 +303,7 @@ func extractActionsRules(files []string) (*[]*Action, *[]*Rule, error) {
 					switch rt.Kind() {
 					case reflect.Slice, reflect.Array:
 						if i.Parameters[k] == nil {
-							i.Parameters[k] = []any{v}
+							i.Parameters[k] = v
 						} else {
 							i.Parameters[k] = append(i.Parameters[k].([]any), v.([]any)...)
 						}
@@ -330,7 +330,7 @@ func extractActionsRules(files []string) (*[]*Action, *[]*Rule, error) {
 					switch rt.Kind() {
 					case reflect.Slice, reflect.Array:
 						if i.Output.Parameters[k] == nil {
-							i.Output.Parameters[k] = []any{v}
+							i.Output.Parameters[k] = v
 						} else {
 							i.Output.Parameters[k] = append(i.Output.Parameters[k].([]any), v.([]any)...)
 						}
