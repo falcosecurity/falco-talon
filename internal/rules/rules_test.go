@@ -179,3 +179,55 @@ func TestExtractActionsRulesKeepsListParametersFlatWhenOverridden(t *testing.T) 
 		t.Fatalf("expected output tags to be [talon], got %#v", action.Output.Parameters["tags"])
 	}
 }
+
+func TestExtractActionsRulesKeepsPriorityAndSourceWhenOverrideOmitsThem(t *testing.T) {
+	t.Parallel()
+
+	tmpDir := t.TempDir()
+
+	baseRulesFile := filepath.Join(tmpDir, "base-rules.yaml")
+	if err := os.WriteFile(baseRulesFile, []byte(`
+- rule: Repro
+  match:
+    rules:
+      - Test
+    priority: ">=Critical"
+    source: syscall
+  actions:
+    - action: Terminate Pod
+      actionner: kubernetes:terminate
+`), 0o600); err != nil {
+		t.Fatalf("write base rules file: %v", err)
+	}
+
+	overrideRulesFile := filepath.Join(tmpDir, "override-rules.yaml")
+	if err := os.WriteFile(overrideRulesFile, []byte(`
+- rule: Repro
+  notifiers:
+    - webhook
+`), 0o600); err != nil {
+		t.Fatalf("write override rules file: %v", err)
+	}
+
+	_, rules, err := extractActionsRules([]string{baseRulesFile, overrideRulesFile})
+	if err != nil {
+		t.Fatalf("extract rules: %v", err)
+	}
+
+	if len(*rules) != 1 {
+		t.Fatalf("expected 1 rule, got %d", len(*rules))
+	}
+
+	rule := (*rules)[0]
+	if rule.Match.Priority != ">=Critical" {
+		t.Fatalf("expected priority %q to be kept, got %q", ">=Critical", rule.Match.Priority)
+	}
+
+	if rule.Match.Source != "syscall" {
+		t.Fatalf("expected source %q to be kept, got %q", "syscall", rule.Match.Source)
+	}
+
+	if len(rule.Notifiers) != 1 || rule.Notifiers[0] != "webhook" {
+		t.Fatalf("expected override notifier to be appended, got %#v", rule.Notifiers)
+	}
+}
