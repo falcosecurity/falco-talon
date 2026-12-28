@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"net"
 
+	ciliumio "github.com/cilium/cilium/pkg/k8s/apis/cilium.io"
 	v2 "github.com/cilium/cilium/pkg/k8s/apis/cilium.io/v2"
 	v1 "github.com/cilium/cilium/pkg/k8s/slim/k8s/apis/meta/v1"
+	ciliumLabels "github.com/cilium/cilium/pkg/labels"
 	"github.com/cilium/cilium/pkg/policy/api"
 	errorsv1 "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -101,8 +103,10 @@ const (
 	mask32            string = "/32"
 	managedByStr      string = "app.k8s.io/managed-by"
 	netpolDescription string = "Network policy created by Falco Talon"
-	namespaceKey             = "k8s.io/metadata.name"
 	anyCIDR                  = "0.0.0.0/0"
+
+	// the selectors of Cilium need the source of the label, "k8s", before the key
+	namespaceKey = ciliumLabels.LabelSourceK8sKeyPrefix + ciliumio.PodNamespaceLabel
 )
 
 type Actionner struct{}
@@ -260,9 +264,10 @@ func (a Actionner) Run(event *events.Event, action *rules.Action) (utils.LogLine
 		Status: v2.CiliumNetworkPolicyStatus{},
 	}
 
-	payload.Spec.EndpointSelector = api.EndpointSelector{
-		LabelSelector: &v1.LabelSelector{MatchLabels: labels},
-	}
+	payload.Spec.EndpointSelector = api.NewESFromK8sLabelSelector(
+		ciliumLabels.LabelSourceK8sKeyPrefix,
+		&v1.LabelSelector{MatchLabels: labels},
+	)
 
 	var allowCIDRRule, allowNamespacesRule *api.EgressRule
 

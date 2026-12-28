@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	networkingv3 "github.com/projectcalico/api/pkg/apis/projectcalico/v3"
+	corev1 "k8s.io/api/core/v1"
 	errorsv1 "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -384,7 +385,7 @@ func createAllowNamespaceEgressRule(parameters *Parameters) *networkingv3.Rule {
 	allowedNamespacesStr := []string{}
 	allowedNamespacesStr = append(allowedNamespacesStr, parameters.AllowNamespaces...)
 
-	selector := "k8s.io/metadata.name in { '"
+	selector := corev1.LabelMetadataName + " in { '"
 	selector += strings.Join(allowedNamespacesStr, "', '")
 	selector += "' }"
 
