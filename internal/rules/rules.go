@@ -84,7 +84,7 @@ func init() {
 	actionCheckRegex = regexp.MustCompile(`[a-z]+:[a-z]+`)
 	priorityComparatorRegex = regexp.MustCompile(`^(<|>)?(=)?`)
 	tagCheckRegex = regexp.MustCompile(`(?i)^[a-z_0-9.-]*[a-z0-9]$`)
-	outputFieldKeyCheckRegex = regexp.MustCompile(`(?i)^[a-z0-9.\[\]]*(!)?(=)`)
+	outputFieldKeyCheckRegex = regexp.MustCompile(`(?i)^([a-z0-9_.]|\[[^\]=]*\])*(!)?(=)`)
 
 	rules = new([]*Rule)
 }

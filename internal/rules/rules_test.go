@@ -174,6 +174,75 @@ func TestParseRulesAcceptsFalcoTagsWithHyphens(t *testing.T) {
 	}
 }
 
+func TestParseRulesAcceptsFalcoOutputFieldKeys(t *testing.T) {
+	keys := []string{
+		"proc.name",
+		"proc.aname[2]",
+		"container.start_ts",
+		"proc.exe_ino.ctime",
+		"k8s.ns.label[my-label]",
+		"k8s.pod.label[app.kubernetes.io/name]",
+		"container.mount[/usr/*]",
+		"container.mount[/data/my vol]",
+		"jevt.value[/requestObject/metadata/annotations/app.kubernetes.io~1name]",
+	}
+
+	for _, key := range keys {
+		for _, comparator := range []string{"=", "!="} {
+			t.Run(key+comparator, func(t *testing.T) {
+				rulesFile := filepath.Join(t.TempDir(), "rules.yaml")
+				if err := os.WriteFile(rulesFile, []byte(`
+- rule: Repro
+  match:
+    output_fields:
+      - '`+key+comparator+`foo'
+  actions:
+    - action: Terminate
+      actionner: kubernetes:terminate
+`), 0o600); err != nil {
+					t.Fatalf("write rules file: %v", err)
+				}
+
+				parsed := ParseRules([]string{rulesFile})
+				if parsed == nil {
+					t.Fatalf("expected the output field key %s to be valid", key)
+				}
+
+				for _, value := range []string{"foo", "bar"} {
+					event := &events.Event{OutputFields: map[string]any{key: value}}
+					want := (value == "foo") == (comparator == "=")
+					if got := (*parsed)[0].CompareRule(event); got != want {
+						t.Fatalf("value %q: expected match %v, got %v", value, want, got)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestParseRulesRejectsWrongOutputFieldKeys(t *testing.T) {
+	for _, condition := range []string{"proc.name", "proc.name>foo", "proc name=foo", "proc.*=foo", "proc-name=foo", "proc.aname[2=foo", "container.mount[/data/a=b]=foo", "container.mount[/data/a=b]!=foo"} {
+		t.Run(condition, func(t *testing.T) {
+			rulesFile := filepath.Join(t.TempDir(), "rules.yaml")
+			if err := os.WriteFile(rulesFile, []byte(`
+- rule: Repro
+  match:
+    output_fields:
+      - '`+condition+`'
+  actions:
+    - action: Terminate
+      actionner: kubernetes:terminate
+`), 0o600); err != nil {
+				t.Fatalf("write rules file: %v", err)
+			}
+
+			if ParseRules([]string{rulesFile}) != nil {
+				t.Fatalf("expected the condition %s to be rejected", condition)
+			}
+		})
+	}
+}
+
 func TestExtractActionsRulesKeepsListParametersFlatWhenOverridden(t *testing.T) {
 	t.Parallel()
 
