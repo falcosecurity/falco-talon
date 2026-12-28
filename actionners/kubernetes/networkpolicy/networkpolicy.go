@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 
+	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	errorsv1 "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -313,7 +314,7 @@ func createEgressRule(parameters *Parameters) (*networkingv1.NetworkPolicyEgress
 				networkingv1.NetworkPolicyPeer{
 					NamespaceSelector: &metav1.LabelSelector{
 						MatchLabels: map[string]string{
-							"k8s.io/metadata.name": i,
+							corev1.LabelMetadataName: i,
 						},
 					},
 				},
