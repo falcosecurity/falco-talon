@@ -2,6 +2,7 @@ package drain
 
 import (
 	"fmt"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -287,7 +288,7 @@ func (a Actionner) RunWithClient(client k8s.Client, event *events.Event, action 
 				return
 			}
 
-			if parameters.MaxWaitPeriod > 0 {
+			if parameters.MaxWaitPeriod > 0 && !slices.Contains(parameters.WaitPeriodExcludedNamespaces, pod.Namespace) {
 				timeout := time.After(time.Duration(parameters.MaxWaitPeriod) * time.Second)
 				ticker := time.NewTicker(watchInterval)
 				defer ticker.Stop()
