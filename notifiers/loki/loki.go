@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/falcosecurity/falco-talon/internal/http"
 	"github.com/falcosecurity/falco-talon/internal/models"
-	"github.com/falcosecurity/falco-talon/notifiers/http"
 	"github.com/falcosecurity/falco-talon/utils"
 )
 
@@ -82,11 +82,7 @@ func (n Notifier) Run(log utils.LogLine) error {
 		return err
 	}
 
-	client := http.NewClient("", contentType, "", parameters.CustomHeaders)
-
-	if parameters.User != "" && parameters.APIKey != "" {
-		client.SetBasicAuth(parameters.User, parameters.APIKey)
-	}
+	client := http.NewClientWithBasicAuth("", contentType, "", parameters.User, parameters.APIKey, parameters.CustomHeaders)
 
 	if parameters.Tenant != "" {
 		client.SetHeader("X-Scope-OrgID", parameters.Tenant)
