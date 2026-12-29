@@ -107,6 +107,10 @@ func (a Actionner) Checks(event *events.Event, _ *rules.Action) error {
 	return k8sChecks.CheckPodExist(event)
 }
 
+func copyScriptCommand(path string) []string {
+	return []string{"tee", path}
+}
+
 func (a Actionner) Run(event *events.Event, action *rules.Action) (utils.LogLine, *models.Data, error) {
 	pod := event.GetPodName()
 	namespace := event.GetNamespaceName()
@@ -175,7 +179,7 @@ func (a Actionner) Run(event *events.Event, action *rules.Action) (utils.LogLine
 	output := new(bytes.Buffer)
 	for i, j := range containers {
 		container = j
-		command := []string{"tee", scriptPath, ">", "/dev/null"}
+		command := copyScriptCommand(scriptPath)
 		_, err = client.Exec(namespace, pod, container, command, *script)
 		if err != nil {
 			if i == len(containers)-1 {
