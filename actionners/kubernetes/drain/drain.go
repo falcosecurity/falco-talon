@@ -8,6 +8,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/falcosecurity/falco-talon/actionners/kubernetes/helpers"
 
@@ -62,6 +63,10 @@ rules:
 
 var (
 	RequiredOutputFields = []string{"k8s.ns.name", "k8s.pod.name"}
+
+	// watchInterval is how often the pods of the node are listed again to
+	// check which ones have terminated. It is a var so tests can shorten it.
+	watchInterval = 5 * time.Second
 )
 
 type Parameters struct {
@@ -170,16 +175,15 @@ func (a Actionner) RunWithClient(client k8s.Client, event *events.Event, action 
 
 	var podState atomic.Value
 
-	initialPodState := make(map[string]bool)
+	initialPodState := make(map[types.UID]bool)
 	for _, p := range pods.Items {
-		key := fmt.Sprintf("%s/%s", p.Namespace, p.Name)
-		initialPodState[key] = true
+		initialPodState[p.UID] = true
 	}
 	podState.Store(initialPodState)
 	stopListingDone := make(chan struct{})
 
 	go func() {
-		ticker := time.NewTicker(5 * time.Second)
+		ticker := time.NewTicker(watchInterval)
 		defer ticker.Stop()
 
 		for {
@@ -195,10 +199,9 @@ func (a Actionner) RunWithClient(client k8s.Client, event *events.Event, action 
 					continue
 				}
 
-				newPodState := make(map[string]bool)
+				newPodState := make(map[types.UID]bool)
 				for _, p := range pods2.Items {
-					key := fmt.Sprintf("%s/%s", p.Namespace, p.Name)
-					newPodState[key] = true
+					newPodState[p.UID] = true
 				}
 				podState.Store(newPodState)
 			}
@@ -286,7 +289,7 @@ func (a Actionner) RunWithClient(client k8s.Client, event *events.Event, action 
 
 			if parameters.MaxWaitPeriod > 0 {
 				timeout := time.After(time.Duration(parameters.MaxWaitPeriod) * time.Second)
-				ticker := time.NewTicker(5 * time.Second)
+				ticker := time.NewTicker(watchInterval)
 				defer ticker.Stop()
 
 				for {
@@ -297,9 +300,8 @@ func (a Actionner) RunWithClient(client k8s.Client, event *events.Event, action 
 						return
 
 					case <-ticker.C:
-						key := fmt.Sprintf("%s/%s", pod.Namespace, pod.Name)
-						currentPodState := podState.Load().(map[string]bool)
-						if _, ok := currentPodState[key]; !ok {
+						currentPodState := podState.Load().(map[types.UID]bool)
+						if _, ok := currentPodState[pod.UID]; !ok {
 							return
 						}
 					}
