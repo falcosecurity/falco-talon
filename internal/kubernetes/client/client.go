@@ -85,10 +85,15 @@ type KubernetesClient interface {
 	GetWatcherEndpointSlices(labelSelector, namespace string) (<-chan watch.Event, error)
 	GetLeaseHolder() (<-chan string, error)
 	Exec(namespace, pod, container string, command []string, script string) (*bytes.Buffer, error)
-	CreateEphemeralContainer(pod *corev1.Pod, container, name string, ttl int) error
+	CreateEphemeralContainer(pod *corev1.Pod, container, name, image string, ttl int, options ContainerOptions) error
+	CreateJob(jobName, namespace, image, node string, ttl int, options ContainerOptions) (string, error)
 	ListPods(opts metav1.ListOptions) (*corev1.PodList, error)
 	EvictPod(pod corev1.Pod) error
 }
+
+// keeps the interface and the implementation in sync, the mismatch on
+// CreateEphemeralContainer went unnoticed as long as nothing referenced it
+var _ KubernetesClient = (*Client)(nil)
 
 const (
 	appName = "falco-talon"
@@ -100,6 +105,9 @@ const (
 	commandSleep    = "sleep"
 	annotationEndAt = "end-at"
 	volumeHostFS    = "host-fs"
+
+	// how long to wait for a created container to be running before giving up
+	defaultReadyTimeout = 20 * time.Second
 )
 
 var (
@@ -491,23 +499,51 @@ func (client Client) Exec(namespace, pod, container string, command []string, sc
 	return buf, nil
 }
 
-func (client Client) CreateEphemeralContainer(pod *corev1.Pod, container, name, image string, ttl int) error {
+// ContainerOptions carries the settings of the containers created by Falco Talon
+// which don't depend on the action itself. Its zero value keeps the historical
+// behavior: a privileged container running as root. An empty ImagePullPolicy
+// leaves the choice to Kubernetes, which is what the job has always done.
+type ContainerOptions struct {
+	SecurityContext *corev1.SecurityContext
+	ImagePullPolicy corev1.PullPolicy
+	ReadyTimeout    time.Duration
+}
+
+func (o ContainerOptions) withDefaults() ContainerOptions {
+	if o.SecurityContext == nil {
+		o.SecurityContext = &corev1.SecurityContext{
+			// Capabilities: &corev1.Capabilities{
+			// 	Add: []corev1.Capability{"SYS_ADMIN", "NET_ADMIN"},
+			// },
+			Privileged: utils.Pointer(true),
+			RunAsUser:  utils.Pointer(int64(0)),
+		}
+	}
+	if o.ReadyTimeout <= 0 {
+		o.ReadyTimeout = defaultReadyTimeout
+	}
+	return o
+}
+
+func (client Client) CreateEphemeralContainer(pod *corev1.Pod, container, name, image string, ttl int, options ContainerOptions) error {
+	options = options.withDefaults()
+
+	// the ephemeral container has always pulled its image on every creation
+	pullPolicy := options.ImagePullPolicy
+	if pullPolicy == "" {
+		pullPolicy = corev1.PullAlways
+	}
+
 	ec := &corev1.EphemeralContainer{
 		EphemeralContainerCommon: corev1.EphemeralContainerCommon{
 			Name:                     name,
 			Image:                    image,
-			ImagePullPolicy:          corev1.PullAlways,
+			ImagePullPolicy:          pullPolicy,
 			Command:                  []string{commandSleep, fmt.Sprintf("%v", ttl)},
 			Stdin:                    true,
 			TTY:                      false,
 			TerminationMessagePolicy: corev1.TerminationMessageReadFile,
-			SecurityContext: &corev1.SecurityContext{
-				// Capabilities: &corev1.Capabilities{
-				// 	Add: []corev1.Capability{"SYS_ADMIN", "NET_ADMIN"},
-				// },
-				Privileged: utils.Pointer(true),
-				RunAsUser:  utils.Pointer(int64(0)),
-			},
+			SecurityContext:          options.SecurityContext,
 		},
 		TargetContainerName: container,
 	}
@@ -544,7 +580,7 @@ func (client Client) CreateEphemeralContainer(pod *corev1.Pod, container, name, 
 		return err
 	}
 
-	timeout := time.NewTimer(20 * time.Second)
+	timeout := time.NewTimer(options.ReadyTimeout)
 	ticker := time.NewTicker(300 * time.Millisecond)
 	defer timeout.Stop()
 	defer ticker.Stop()
@@ -553,7 +589,7 @@ func (client Client) CreateEphemeralContainer(pod *corev1.Pod, container, name, 
 	for !ready {
 		select {
 		case <-timeout.C:
-			return fmt.Errorf("ephemeral container for the tcpdump not ready in the pod '%v' in the namespace '%v'", pod.Name, pod.Namespace)
+			return fmt.Errorf("ephemeral container '%v' not ready after %v in the pod '%v' in the namespace '%v'", name, options.ReadyTimeout, pod.Name, pod.Namespace)
 		case <-ticker.C:
 			p, err := client.GetPod(pod.Name, pod.Namespace)
 			if err != nil {
@@ -636,7 +672,9 @@ func GetContainers(pod *corev1.Pod) []string {
 	return c
 }
 
-func (client Client) CreateJob(jobName, namespace, image, node string, ttl int) (string, error) {
+func (client Client) CreateJob(jobName, namespace, image, node string, ttl int, options ContainerOptions) (string, error) {
+	options = options.withDefaults()
+
 	execAction := new(corev1.ExecAction)
 	execAction.Command = []string{"true"}
 	probe := new(corev1.Probe)
@@ -680,18 +718,16 @@ func (client Client) CreateJob(jobName, namespace, image, node string, ttl int) 
 					NodeName: node,
 					Containers: []corev1.Container{
 						{
-							Name:           jobName,
-							Command:        []string{commandSleep, strconv.Itoa(ttl)},
-							Ports:          []corev1.ContainerPort{},
-							LivenessProbe:  probe,
-							ReadinessProbe: probe,
-							Stdin:          true,
-							TTY:            true,
-							Image:          image,
-							SecurityContext: &corev1.SecurityContext{
-								Privileged: utils.Pointer(true),
-								RunAsUser:  utils.Pointer(int64(0)),
-							},
+							Name:            jobName,
+							Command:         []string{commandSleep, strconv.Itoa(ttl)},
+							Ports:           []corev1.ContainerPort{},
+							LivenessProbe:   probe,
+							ReadinessProbe:  probe,
+							Stdin:           true,
+							TTY:             true,
+							Image:           image,
+							ImagePullPolicy: options.ImagePullPolicy,
+							SecurityContext: options.SecurityContext,
 							VolumeMounts: []corev1.VolumeMount{
 								{
 									Name:      volumeHostFS,
