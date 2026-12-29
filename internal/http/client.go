@@ -109,6 +109,15 @@ func NewClient(httpMethod, contentType, userAgent string, headers map[string]str
 	}
 }
 
+// NewClientWithBasicAuth returns the same client as NewClient, with the credentials if both the user and the password are set.
+func NewClientWithBasicAuth(httpMethod, contentType, userAgent, user, password string, headers map[string]string) Client {
+	client := NewClient(httpMethod, contentType, userAgent, headers)
+	if user != "" && password != "" {
+		client.SetBasicAuth(user, password)
+	}
+	return client
+}
+
 func (c *Client) Request(u string, payload any) error {
 	// defer + recover to catch panic if output doesn't respond
 	defer func() {

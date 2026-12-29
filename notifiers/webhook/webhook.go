@@ -3,8 +3,8 @@ package webhook
 import (
 	"errors"
 
+	"github.com/falcosecurity/falco-talon/internal/http"
 	"github.com/falcosecurity/falco-talon/internal/models"
-	"github.com/falcosecurity/falco-talon/notifiers/http"
 	"github.com/falcosecurity/falco-talon/utils"
 )
 

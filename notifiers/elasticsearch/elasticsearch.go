@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/falcosecurity/falco-talon/internal/http"
 	"github.com/falcosecurity/falco-talon/internal/models"
-	"github.com/falcosecurity/falco-talon/notifiers/http"
 	"github.com/falcosecurity/falco-talon/utils"
 )
 
@@ -57,7 +57,7 @@ func (n Notifier) Init(fields map[string]any) error {
 		return err
 	}
 	if parameters.CreateIndexTemplate {
-		client := newClient("GET")
+		client := http.NewClientWithBasicAuth("GET", "", "", parameters.User, parameters.Password, parameters.CustomHeaders)
 		if err := client.Request(parameters.URL+indexTemplate, nil); err != nil {
 			if err.Error() == "resource not found" {
 				client.SetHTTPMethod("PUT")
@@ -95,7 +95,7 @@ func (n Notifier) Parameters() models.Parameters {
 }
 
 func (n Notifier) Run(log utils.LogLine) error {
-	client := newClient(http.DefaultHTTPMethod)
+	client := http.NewClientWithBasicAuth(http.DefaultHTTPMethod, "", "", parameters.User, parameters.Password, parameters.CustomHeaders)
 
 	current := time.Now()
 	var u string
@@ -117,15 +117,6 @@ func (n Notifier) Run(log utils.LogLine) error {
 	}
 
 	return nil
-}
-
-// newClient returns a client with the custom headers and the credentials of the settings.
-func newClient(httpMethod string) http.Client {
-	client := http.NewClient(httpMethod, "", "", parameters.CustomHeaders)
-	if parameters.User != "" && parameters.Password != "" {
-		client.SetBasicAuth(parameters.User, parameters.Password)
-	}
-	return client
 }
 
 func checkParameters(parameters *Parameters) error {
