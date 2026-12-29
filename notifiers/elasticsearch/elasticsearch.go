@@ -57,10 +57,7 @@ func (n Notifier) Init(fields map[string]any) error {
 		return err
 	}
 	if parameters.CreateIndexTemplate {
-		client := http.NewClient("GET", "", "", parameters.CustomHeaders)
-		if parameters.User != "" && parameters.Password != "" {
-			client.SetBasicAuth(parameters.User, parameters.Password)
-		}
+		client := newClient("GET")
 		if err := client.Request(parameters.URL+indexTemplate, nil); err != nil {
 			if err.Error() == "resource not found" {
 				client.SetHTTPMethod("PUT")
@@ -98,7 +95,7 @@ func (n Notifier) Parameters() models.Parameters {
 }
 
 func (n Notifier) Run(log utils.LogLine) error {
-	client := http.DefaultClient()
+	client := newClient(http.DefaultHTTPMethod)
 
 	current := time.Now()
 	var u string
@@ -120,6 +117,15 @@ func (n Notifier) Run(log utils.LogLine) error {
 	}
 
 	return nil
+}
+
+// newClient returns a client with the custom headers and the credentials of the settings.
+func newClient(httpMethod string) http.Client {
+	client := http.NewClient(httpMethod, "", "", parameters.CustomHeaders)
+	if parameters.User != "" && parameters.Password != "" {
+		client.SetBasicAuth(parameters.User, parameters.Password)
+	}
+	return client
 }
 
 func checkParameters(parameters *Parameters) error {

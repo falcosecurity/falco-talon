@@ -1,11 +1,14 @@
 package elasticsearch
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/falcosecurity/falco-talon/utils"
 )
 
 func TestExampleOnlyDocumentsElasticsearchNotifier(t *testing.T) {
@@ -61,5 +64,61 @@ func TestInitCreatesMissingIndexTemplate(t *testing.T) {
 	}
 	if len(created) != 1 {
 		t.Fatal("Init did not create the missing index template")
+	}
+}
+
+func TestRunSendsCredentialsAndCustomHeaders(t *testing.T) {
+	basicAuth := "Basic " + base64.StdEncoding.EncodeToString([]byte("elastic:secret"))
+
+	for name, tc := range map[string]struct {
+		fields map[string]any
+		want   string
+	}{
+		"no authentication": {
+			fields: map[string]any{},
+			want:   "",
+		},
+		"user and password": {
+			fields: map[string]any{"user": "elastic", "password": "secret"},
+			want:   basicAuth,
+		},
+		"custom headers": {
+			fields: map[string]any{"custom_headers": map[string]any{"Authorization": "ApiKey secret"}},
+			want:   "ApiKey secret",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			previous := parameters
+			t.Cleanup(func() { parameters = previous })
+
+			documents := make(chan string, 1)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if got := r.Header.Get("Authorization"); got != tc.want {
+					t.Errorf("%s %s: Authorization = %q, want %q", r.Method, r.URL.Path, got, tc.want)
+					w.WriteHeader(http.StatusUnauthorized)
+					return
+				}
+				if r.Method == http.MethodPost {
+					documents <- r.URL.Path
+					w.WriteHeader(http.StatusCreated)
+				}
+			}))
+			defer server.Close()
+
+			tc.fields["url"] = server.URL
+			tc.fields["suffix"] = "none"
+			if err := Register().Init(tc.fields); err != nil {
+				t.Fatalf("Init: %v", err)
+			}
+			if err := Register().Run(utils.LogLine{Message: "test"}); err != nil {
+				t.Fatalf("Run: %v", err)
+			}
+			if len(documents) != 1 {
+				t.Fatal("Run did not send the document")
+			}
+			if got, want := <-documents, "/falco-talon"+docType; got != want {
+				t.Errorf("path of the document = %q, want %q", got, want)
+			}
+		})
 	}
 }
