@@ -380,6 +380,45 @@ func TestRunWaitsForEveryEvictedPod(t *testing.T) {
 	}
 }
 
+// TestRunSkipsTheWaitPeriodOfExcludedNamespaces covers a pod that is evicted
+// but never terminates, which is only reported when its namespace is waited for
+func TestRunSkipsTheWaitPeriodOfExcludedNamespaces(t *testing.T) {
+	shortenWatchInterval(t)
+	tests := []struct {
+		name      string
+		excluded  []string
+		expectErr bool
+	}{
+		{name: "namespace excluded", excluded: []string{"shop"}},
+		{name: "namespace excluded among others", excluded: []string{"kube-system", "shop"}},
+		{name: "another namespace excluded", excluded: []string{"kube-system"}, expectErr: true},
+		{name: "no namespace excluded", excluded: []string{}, expectErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cluster := newCluster(newPod("web-1", "uid-1", "ReplicaSet"))
+			cluster.keep["web-1"] = true
+			client := cluster.start(t)
+
+			action := &rules.Action{Parameters: map[string]any{
+				"max_wait_period":                 1,
+				"wait_period_excluded_namespaces": tt.excluded,
+			}}
+			result, _, err := Register().RunWithClient(client, eventFor("web-1"), action)
+			if tt.expectErr != (err != nil) {
+				t.Fatalf("expected an error: %v, got %v", tt.expectErr, err)
+			}
+			if !tt.expectErr && result.Status != utils.SuccessStr {
+				t.Fatalf("expected a success, got %v: %v", result.Status, result.Error)
+			}
+			if got := cluster.evictions("web-1"); got != 1 {
+				t.Fatalf("the pod must be evicted whether its namespace is excluded or not, got %d evictions", got)
+			}
+		})
+	}
+}
+
 func TestRunFailsWhenThePodIsGone(t *testing.T) {
 	client := newCluster().start(t)
 
