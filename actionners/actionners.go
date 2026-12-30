@@ -26,6 +26,7 @@ import (
 	k8sDelete "github.com/falcosecurity/falco-talon/actionners/kubernetes/delete"
 	k8sDownload "github.com/falcosecurity/falco-talon/actionners/kubernetes/download"
 	k8sDrain "github.com/falcosecurity/falco-talon/actionners/kubernetes/drain"
+	k8sEvict "github.com/falcosecurity/falco-talon/actionners/kubernetes/evict"
 	k8sExec "github.com/falcosecurity/falco-talon/actionners/kubernetes/exec"
 	k8sLabel "github.com/falcosecurity/falco-talon/actionners/kubernetes/label"
 	k8sLog "github.com/falcosecurity/falco-talon/actionners/kubernetes/log"
@@ -75,6 +76,7 @@ func ListDefaultActionners() *Actionners {
 	if len(*defaultActionners) == 0 {
 		defaultActionners.Add(
 			k8sTerminate.Register(),
+			k8sEvict.Register(),
 			k8sLabel.Register(),
 			k8sAnnotation.Register(),
 			k8sNetworkpolicy.Register(),
