@@ -66,6 +66,14 @@ type Parameters struct {
 	AWSLambdaInvocationType string `mapstructure:"aws_lambda_invocation_type" validate:"omitempty,oneof=RequestResponse Event DryRun"`
 }
 
+type lambdaInvoker interface {
+	Invoke(ctx context.Context, params *lambda.InvokeInput, optFns ...func(*lambda.Options)) (*lambda.InvokeOutput, error)
+}
+
+var getLambdaClient = func() lambdaInvoker {
+	return aws.GetLambdaClient()
+}
+
 type Actionner struct{}
 
 func Register() *Actionner {
@@ -110,7 +118,7 @@ func (a Actionner) Checks(_ *events.Event, action *rules.Action) error {
 }
 
 func (a Actionner) Run(event *events.Event, action *rules.Action) (utils.LogLine, *models.Data, error) {
-	lambdaClient := aws.GetLambdaClient()
+	lambdaClient := getLambdaClient()
 
 	var parameters Parameters
 	err := utils.DecodeParams(action.GetParameters(), &parameters)
@@ -154,7 +162,9 @@ func (a Actionner) Run(event *events.Event, action *rules.Action) (utils.LogLine
 	}
 
 	status := utils.SuccessStr
-	if lambdaOutput.StatusCode != http.StatusOK && lambdaOutput.StatusCode != http.StatusNoContent {
+	if lambdaOutput.StatusCode != http.StatusOK &&
+		lambdaOutput.StatusCode != http.StatusAccepted &&
+		lambdaOutput.StatusCode != http.StatusNoContent {
 		status = utils.FailureStr
 	}
 	return utils.LogLine{
