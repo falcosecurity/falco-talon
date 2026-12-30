@@ -184,10 +184,11 @@ func NewPayload(log utils.LogLine) (Payload, error) {
 		return Payload{}, err
 	}
 
-	payload.Body = fmt.Sprintf("%v\n%v\n%v\n%v\n%v\n%v\n\n%v",
+	payload.Body = fmt.Sprintf("%v\n%v\n%v\n%v\n%v\n%v\n%v\n\n%v",
 		payload.From,
 		payload.To,
 		payload.Date,
+		payload.Subject,
 		payload.Mime,
 		outtext.String(),
 		"--4t74weu9byeSdJTM\nContent-Type: text/html; charset=\"UTF-8\";",

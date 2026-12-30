@@ -1,6 +1,7 @@
 package smtp
 
 import (
+	"net/mail"
 	"strings"
 	"testing"
 
@@ -47,5 +48,27 @@ func TestNewPayloadTextFormatIncludesPlainTextBody(t *testing.T) {
 		if !strings.Contains(payload.Body, part) {
 			t.Fatalf("expected payload body to contain %q, got:\n%s", part, payload.Body)
 		}
+	}
+}
+
+func TestNewPayloadSubjectHeader(t *testing.T) {
+	previous := parameters
+	t.Cleanup(func() { parameters = previous })
+
+	for _, format := range []string{"html", "", Text} {
+		t.Run("format="+format, func(t *testing.T) {
+			parameters = &Parameters{Format: format}
+			payload, err := NewPayload(utils.LogLine{Status: utils.SuccessStr, Message: "action completed"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			msg, err := mail.ReadMessage(strings.NewReader(payload.Body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, want := msg.Header.Get("Subject"), "[falco-talon][success][action completed]"; got != want {
+				t.Errorf("Subject = %q, want %q", got, want)
+			}
+		})
 	}
 }
