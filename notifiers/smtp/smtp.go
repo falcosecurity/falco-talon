@@ -162,11 +162,13 @@ func NewPayload(log utils.LogLine) (Payload, error) {
 	}
 
 	if parameters.Format == Text {
-		payload.Body = fmt.Sprintf("%v\n%v\n%v\n%v\n\n%v",
+		// payload.Mime already ends with the empty line which closes the headers
+		payload.Body = fmt.Sprintf("%v\n%v\n%v\n%v\n%v%v",
 			payload.From,
 			payload.To,
 			payload.Date,
 			payload.Subject,
+			payload.Mime,
 			outtext.String(),
 		)
 		return payload, nil
@@ -184,7 +186,8 @@ func NewPayload(log utils.LogLine) (Payload, error) {
 		return Payload{}, err
 	}
 
-	payload.Body = fmt.Sprintf("%v\n%v\n%v\n%v\n%v\n%v\n%v\n\n%v",
+	// payload.Mime already ends with the empty line which closes the part headers
+	payload.Body = fmt.Sprintf("%v\n%v\n%v\n%v\n%v%v\n%v\n\n%v",
 		payload.From,
 		payload.To,
 		payload.Date,

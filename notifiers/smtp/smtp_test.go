@@ -290,3 +290,91 @@ func TestSendWithAuth(t *testing.T) {
 		t.Errorf("data = %q, want body containing %q", backend.data, "hello auth")
 	}
 }
+
+func TestNewPayloadTextFormatHasMimeHeaders(t *testing.T) {
+	previous := parameters
+	t.Cleanup(func() { parameters = previous })
+
+	parameters = &Parameters{
+		From:   "falco@example.com",
+		To:     "user@example.com",
+		Format: Text,
+	}
+
+	payload, err := NewPayload(utils.LogLine{
+		Status:  utils.SuccessStr,
+		Message: "action completed",
+	})
+	if err != nil {
+		t.Fatalf("NewPayload returned error: %v", err)
+	}
+
+	msg, err := mail.ReadMessage(strings.NewReader(payload.Body))
+	if err != nil {
+		t.Fatalf("reading the message: %v", err)
+	}
+
+	if msg.Header.Get("MIME-Version") == "" {
+		t.Error("expected the message to carry a MIME-Version header")
+	}
+
+	mediaType, params, err := mime.ParseMediaType(msg.Header.Get("Content-Type"))
+	if err != nil {
+		t.Fatalf("parsing the Content-Type: %v", err)
+	}
+	if mediaType != "text/plain" {
+		t.Errorf("media type = %q, want %q", mediaType, "text/plain")
+	}
+	if params["charset"] != "UTF-8" {
+		t.Errorf("charset = %q, want %q", params["charset"], "UTF-8")
+	}
+
+	body, err := io.ReadAll(msg.Body)
+	if err != nil {
+		t.Fatalf("reading the body: %v", err)
+	}
+	// the headers are closed by a single empty line, so the rendered template
+	// starts the body instead of being pushed down by a stray one
+	if !strings.HasPrefix(string(body), "Status: success") {
+		t.Errorf("body = %q, want it to start with the rendered template", string(body))
+	}
+}
+
+func TestNewPayloadMultipartPartsStartWithTheirBody(t *testing.T) {
+	previous := parameters
+	t.Cleanup(func() { parameters = previous })
+
+	parameters = &Parameters{Format: "html"}
+
+	payload, err := NewPayload(utils.LogLine{
+		Status:  utils.SuccessStr,
+		Message: "action completed",
+	})
+	if err != nil {
+		t.Fatalf("NewPayload returned error: %v", err)
+	}
+
+	msg, err := mail.ReadMessage(strings.NewReader(payload.Body))
+	if err != nil {
+		t.Fatalf("reading the message: %v", err)
+	}
+	_, params, err := mime.ParseMediaType(msg.Header.Get("Content-Type"))
+	if err != nil {
+		t.Fatalf("parsing the Content-Type: %v", err)
+	}
+
+	part, err := multipart.NewReader(msg.Body, params["boundary"]).NextPart()
+	if err != nil {
+		t.Fatalf("reading the first part: %v", err)
+	}
+	body, err := io.ReadAll(part)
+	if err != nil {
+		t.Fatalf("reading the body of the first part: %v", err)
+	}
+
+	// the part headers are closed by a single empty line, so the rendered
+	// template starts the body instead of being pushed down by a stray one
+	if !strings.HasPrefix(string(body), "Status: success") {
+		t.Errorf("text/plain part = %q, want it to start with the rendered template", string(body))
+	}
+}
