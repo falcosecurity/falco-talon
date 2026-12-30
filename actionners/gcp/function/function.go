@@ -211,14 +211,7 @@ func (a Actionner) RunWithClient(c client.GCPClientAPI, event *events.Event, act
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+token.AccessToken)
 
-	if parameters.GCPFunctionTimeout > 0 {
-		httpClient := http.Client{
-			Timeout: time.Duration(parameters.GCPFunctionTimeout),
-		}
-		c.SetHTTPClient(&httpClient)
-	}
-
-	resp, err := c.HTTPClient().Do(req)
+	resp, err := parameters.httpClient(c).Do(req)
 	if err != nil {
 		return utils.LogLine{
 			Objects: objects,
@@ -252,4 +245,17 @@ func (a Actionner) RunWithClient(c client.GCPClientAPI, event *events.Event, act
 		Objects: objects,
 		Status:  utils.SuccessStr,
 	}, nil, nil
+}
+
+func (p Parameters) httpClient(c client.GCPClientAPI) client.HTTPClient {
+	base := c.HTTPClient()
+	if p.GCPFunctionTimeout <= 0 {
+		return base
+	}
+	var cloned http.Client
+	if existing, ok := base.(*http.Client); ok && existing != nil {
+		cloned = *existing
+	}
+	cloned.Timeout = time.Duration(p.GCPFunctionTimeout) * time.Second
+	return &cloned
 }
