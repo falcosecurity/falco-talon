@@ -3,6 +3,7 @@ package lambda
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
@@ -157,6 +158,16 @@ func (a Actionner) Run(event *events.Event, action *rules.Action) (utils.LogLine
 	if err != nil {
 		return utils.LogLine{
 			Objects: objects,
+			Error:   err.Error(),
+			Status:  utils.FailureStr,
+		}, nil, err
+	}
+
+	if lambdaOutput.FunctionError != nil && *lambdaOutput.FunctionError != "" {
+		err := fmt.Errorf("lambda function error: %s", *lambdaOutput.FunctionError)
+		return utils.LogLine{
+			Objects: objects,
+			Output:  string(lambdaOutput.Payload),
 			Error:   err.Error(),
 			Status:  utils.FailureStr,
 		}, nil, err
