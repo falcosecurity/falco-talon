@@ -78,9 +78,6 @@ func TestActionnerRunStatusCodes(t *testing.T) {
 				statusCode: tt.statusCode,
 				payload:    []byte(`{"ok":true}`),
 			}
-			origGetLambdaClient := getLambdaClient
-			getLambdaClient = func() lambdaInvoker { return mock }
-			t.Cleanup(func() { getLambdaClient = origGetLambdaClient })
 
 			params := map[string]any{
 				"aws_lambda_name": "sample-function",
@@ -96,7 +93,7 @@ func TestActionnerRunStatusCodes(t *testing.T) {
 				Rule: "Test Rule",
 			}
 
-			logLine, data, err := (Actionner{}).Run(event, action)
+			logLine, data, err := (Actionner{invoker: mock}).Run(event, action)
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}

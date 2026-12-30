@@ -70,11 +70,9 @@ type lambdaInvoker interface {
 	Invoke(ctx context.Context, params *lambda.InvokeInput, optFns ...func(*lambda.Options)) (*lambda.InvokeOutput, error)
 }
 
-var getLambdaClient = func() lambdaInvoker {
-	return aws.GetLambdaClient()
+type Actionner struct {
+	invoker lambdaInvoker // nil in production, set in tests
 }
-
-type Actionner struct{}
 
 func Register() *Actionner {
 	return new(Actionner)
@@ -118,7 +116,10 @@ func (a Actionner) Checks(_ *events.Event, action *rules.Action) error {
 }
 
 func (a Actionner) Run(event *events.Event, action *rules.Action) (utils.LogLine, *models.Data, error) {
-	lambdaClient := getLambdaClient()
+	lambdaClient := a.invoker
+	if lambdaClient == nil {
+		lambdaClient = aws.GetLambdaClient()
+	}
 
 	var parameters Parameters
 	err := utils.DecodeParams(action.GetParameters(), &parameters)
