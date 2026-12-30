@@ -90,7 +90,7 @@ func TestNewPayloadSubjectHeader(t *testing.T) {
 					if err != nil {
 						t.Fatalf("NextPart: %v", err)
 					}
-					if _, err := io.ReadAll(part); err != nil {
+					if _, err = io.ReadAll(part); err != nil {
 						t.Fatalf("ReadAll: %v", err)
 					}
 					ct, _, err := mime.ParseMediaType(part.Header.Get("Content-Type"))
