@@ -87,7 +87,7 @@ type KubernetesClient interface {
 	Exec(namespace, pod, container string, command []string, script string) (*bytes.Buffer, error)
 	CreateEphemeralContainer(pod *corev1.Pod, container, name string, ttl int) error
 	ListPods(opts metav1.ListOptions) (*corev1.PodList, error)
-	EvictPod(pod corev1.Pod) error
+	EvictPod(pod corev1.Pod, options *metav1.DeleteOptions) error
 }
 
 const (
@@ -574,18 +574,15 @@ func (client Client) ListPods(opts metav1.ListOptions) (*corev1.PodList, error) 
 	return client.CoreV1().Pods("").List(context.Background(), opts)
 }
 
-func (client Client) EvictPod(pod corev1.Pod) error {
+func (client Client) EvictPod(pod corev1.Pod, options *metav1.DeleteOptions) error {
 	eviction := &policyv1.Eviction{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      pod.Name,
 			Namespace: pod.Namespace,
 		},
+		DeleteOptions: options,
 	}
-	err := client.PolicyV1().Evictions(pod.GetNamespace()).Evict(context.Background(), eviction)
-	if err != nil {
-		return err
-	}
-	return nil
+	return client.PolicyV1().Evictions(pod.Namespace).Evict(context.Background(), eviction)
 }
 
 // PodKind returns the type of the pod

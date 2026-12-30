@@ -278,7 +278,7 @@ func (a Actionner) RunWithClient(client k8s.Client, event *events.Event, action 
 				}
 			}
 
-			if err := client.EvictPod(p); err != nil {
+			if err := client.EvictPod(p, nil); err != nil {
 				utils.PrintLog(utils.WarningStr, utils.LogLine{Message: fmt.Sprintf("error evicting pod '%v': %v", p.Name, err)})
 				atomic.AddInt32(&evictionErrorsCount, 1)
 				return
