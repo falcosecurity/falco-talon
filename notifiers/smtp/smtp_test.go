@@ -1,6 +1,9 @@
 package smtp
 
 import (
+	"io"
+	"mime"
+	"mime/multipart"
 	"net/mail"
 	"strings"
 	"testing"
@@ -68,6 +71,37 @@ func TestNewPayloadSubjectHeader(t *testing.T) {
 			}
 			if got, want := msg.Header.Get("Subject"), "[falco-talon][success][action completed]"; got != want {
 				t.Errorf("Subject = %q, want %q", got, want)
+			}
+			if format != Text {
+				mediaType, params, err := mime.ParseMediaType(msg.Header.Get("Content-Type"))
+				if err != nil {
+					t.Fatalf("ParseMediaType: %v", err)
+				}
+				if mediaType != "multipart/alternative" {
+					t.Fatalf("mediaType = %q, want multipart/alternative", mediaType)
+				}
+				mr := multipart.NewReader(msg.Body, params["boundary"])
+				var contentTypes []string
+				for {
+					part, err := mr.NextPart()
+					if err == io.EOF {
+						break
+					}
+					if err != nil {
+						t.Fatalf("NextPart: %v", err)
+					}
+					if _, err := io.ReadAll(part); err != nil {
+						t.Fatalf("ReadAll: %v", err)
+					}
+					ct, _, err := mime.ParseMediaType(part.Header.Get("Content-Type"))
+					if err != nil {
+						t.Fatalf("part ParseMediaType: %v", err)
+					}
+					contentTypes = append(contentTypes, ct)
+				}
+				if len(contentTypes) != 2 || contentTypes[0] != "text/plain" || contentTypes[1] != "text/html" {
+					t.Errorf("parts = %v, want [text/plain text/html]", contentTypes)
+				}
 			}
 		})
 	}
