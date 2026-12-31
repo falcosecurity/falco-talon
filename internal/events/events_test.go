@@ -66,3 +66,16 @@ func TestGetRemoteProtocolReadsSourceProtocol(t *testing.T) {
 		t.Fatalf("GetRemoteProtocol() = %q, want %q", got, "tcp")
 	}
 }
+
+func TestDecodeEventTrimsOutputPrefix(t *testing.T) {
+	for _, priority := range []string{"Debug", "Info", "Informational", "Notice", "Warning", "Error", "Critical", "Alert", "Emergency"} {
+		payload := `{"output":"10:20:30.123456789: ` + priority + ` A shell was spawned"}`
+		e, err := DecodeEvent(strings.NewReader(payload))
+		if err != nil {
+			t.Fatalf("DecodeEvent() error = %v", err)
+		}
+		if want := "A shell was spawned"; e.Output != want {
+			t.Errorf("%s: Output = %q, want %q", priority, e.Output, want)
+		}
+	}
+}
