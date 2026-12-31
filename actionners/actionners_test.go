@@ -18,6 +18,25 @@ import (
 	"github.com/falcosecurity/falco-talon/utils"
 )
 
+// TestMain initializes the globals shared by the whole package once, before any
+// test runs. The notifications fired by runAction outlive the test which
+// triggered them, so re-creating the configuration from a later test would race
+// with those goroutines reading it.
+func TestMain(m *testing.M) {
+	configuration.CreateConfiguration("")
+	metrics.Init()
+	shutdown, err := traces.SetupOTelSDK(context.Background())
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "setup traces: %v\n", err)
+		os.Exit(1)
+	}
+
+	code := m.Run()
+
+	_ = shutdown(context.Background())
+	os.Exit(code)
+}
+
 type requireOutputActionnerStub struct{}
 
 func (a requireOutputActionnerStub) Init() error { return nil }
@@ -46,16 +65,6 @@ func (a requireOutputActionnerStub) Information() models.Information {
 func (a requireOutputActionnerStub) Parameters() models.Parameters { return nil }
 
 func TestRunActionReturnsOutputCheckErrors(t *testing.T) {
-	configuration.CreateConfiguration("")
-	metrics.Init()
-	shutdown, err := traces.SetupOTelSDK(context.Background())
-	if err != nil {
-		t.Fatalf("setup traces: %v", err)
-	}
-	t.Cleanup(func() {
-		_ = shutdown(context.Background())
-	})
-
 	previousEnabled := enabledActionners
 	enabledActionners = &Actionners{requireOutputActionnerStub{}}
 	t.Cleanup(func() {
@@ -77,7 +86,7 @@ func TestRunActionReturnsOutputCheckErrors(t *testing.T) {
 	rule := &rules.Rule{Name: "rule"}
 	event := &events.Event{Output: "event", TraceID: "trace-id"}
 
-	err = runAction(context.Background(), rule, action, event)
+	err := runAction(context.Background(), rule, action, event)
 	if err == nil {
 		t.Fatal("expected output checks failure to be returned")
 	}
@@ -113,16 +122,6 @@ func (a *captureEventActionnerStub) Information() models.Information {
 func (a *captureEventActionnerStub) Parameters() models.Parameters { return nil }
 
 func TestHandleEventPreservesLargeOutputFieldNumbers(t *testing.T) {
-	configuration.CreateConfiguration("")
-	metrics.Init()
-	shutdown, err := traces.SetupOTelSDK(context.Background())
-	if err != nil {
-		t.Fatalf("setup traces: %v", err)
-	}
-	t.Cleanup(func() {
-		_ = shutdown(context.Background())
-	})
-
 	stub := &captureEventActionnerStub{}
 	previousEnabled := enabledActionners
 	previousDefault := defaultActionners
