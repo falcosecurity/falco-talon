@@ -2,12 +2,16 @@ package actionners
 
 import (
 	"context"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/falcosecurity/falco-talon/configuration"
 	"github.com/falcosecurity/falco-talon/internal/events"
 	"github.com/falcosecurity/falco-talon/internal/models"
+	"github.com/falcosecurity/falco-talon/internal/nats"
 	"github.com/falcosecurity/falco-talon/internal/otlp/metrics"
 	"github.com/falcosecurity/falco-talon/internal/otlp/traces"
 	"github.com/falcosecurity/falco-talon/internal/rules"
@@ -80,5 +84,111 @@ func TestRunActionReturnsOutputCheckErrors(t *testing.T) {
 
 	if !strings.Contains(err.Error(), "does not exist") {
 		t.Fatalf("expected missing destination error, got %v", err)
+	}
+}
+
+type captureEventActionnerStub struct {
+	received *events.Event
+}
+
+func (a *captureEventActionnerStub) Init() error { return nil }
+
+func (a *captureEventActionnerStub) Run(event *events.Event, _ *rules.Action) (utils.LogLine, *models.Data, error) {
+	a.received = event
+	return utils.LogLine{Status: utils.SuccessStr}, nil, nil
+}
+
+func (a *captureEventActionnerStub) CheckParameters(_ *rules.Action) error { return nil }
+
+func (a *captureEventActionnerStub) Checks(_ *events.Event, _ *rules.Action) error { return nil }
+
+func (a *captureEventActionnerStub) Information() models.Information {
+	return models.Information{
+		Name:     "capture",
+		FullName: "tests:capture",
+		Category: "tests",
+	}
+}
+
+func (a *captureEventActionnerStub) Parameters() models.Parameters { return nil }
+
+func TestHandleEventPreservesLargeOutputFieldNumbers(t *testing.T) {
+	configuration.CreateConfiguration("")
+	metrics.Init()
+	shutdown, err := traces.SetupOTelSDK(context.Background())
+	if err != nil {
+		t.Fatalf("setup traces: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = shutdown(context.Background())
+	})
+
+	stub := &captureEventActionnerStub{}
+	previousEnabled := enabledActionners
+	previousDefault := defaultActionners
+	enabledActionners = &Actionners{stub}
+	defaultActionners = &Actionners{stub}
+	t.Cleanup(func() {
+		enabledActionners = previousEnabled
+		defaultActionners = previousDefault
+	})
+
+	rulesFile := filepath.Join(t.TempDir(), "rules.yaml")
+	rulesYAML := `
+- action: Capture event
+  actionner: tests:capture
+- rule: Match large UID
+  match:
+    rules:
+      - Large UID alert
+    output_fields:
+      - user.uid=1000680000
+  actions:
+    - action: Capture event
+`
+	if err := os.WriteFile(rulesFile, []byte(rulesYAML), 0o600); err != nil {
+		t.Fatalf("write rules: %v", err)
+	}
+	if rules.ParseRules([]string{rulesFile}) == nil {
+		t.Fatal("failed to parse test rules")
+	}
+
+	// Null and empty payloads should be ignored without panicking.
+	handleEvent(configuration.GetConfiguration(), nats.MessageWithContext{
+		Ctx:  context.Background(),
+		Data: []byte("null"),
+	})
+	handleEvent(configuration.GetConfiguration(), nats.MessageWithContext{
+		Ctx:  context.Background(),
+		Data: []byte("{}"),
+	})
+	if stub.received != nil {
+		t.Fatalf("expected no match for null/empty payloads, got %+v", stub.received)
+	}
+
+	payload := []byte(`{
+		"rule": "Large UID alert",
+		"priority": "Warning",
+		"source": "syscall",
+		"output": "test output",
+		"output_fields": {
+			"user.uid": 1000680000,
+			"proc.pid": 1234567,
+			"evt.time": 1766945163123456789
+		}
+	}`)
+	handleEvent(configuration.GetConfiguration(), nats.MessageWithContext{
+		Ctx:  context.Background(),
+		Data: payload,
+	})
+
+	if stub.received == nil {
+		t.Fatal("expected rule matching user.uid=1000680000 to trigger, but actionner was not called")
+	}
+	if got := fmt.Sprintf("%v", stub.received.OutputFields["proc.pid"]); got != "1234567" {
+		t.Fatalf("expected proc.pid=1234567, got %q", got)
+	}
+	if got := fmt.Sprintf("%v", stub.received.OutputFields["evt.time"]); got != "1766945163123456789" {
+		t.Fatalf("expected evt.time=1766945163123456789, got %q", got)
 	}
 }

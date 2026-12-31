@@ -1,6 +1,7 @@
 package actionners
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -487,7 +488,9 @@ func handleEvent(config *configuration.Configuration, m nats.MessageWithContext)
 	e := m.Data
 	ectx := m.Ctx
 	var event *events.Event
-	err := json.Unmarshal(e, &event)
+	d := json.NewDecoder(bytes.NewReader(e))
+	d.UseNumber()
+	err := d.Decode(&event)
 	if err != nil {
 		return
 	}
