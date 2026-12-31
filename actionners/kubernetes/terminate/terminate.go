@@ -168,7 +168,7 @@ func (a Actionner) Run(event *events.Event, action *rules.Action) (utils.LogLine
 				Objects: objects,
 				Status:  utils.FailureStr,
 				Error:   err2.Error(),
-			}, nil, nil
+			}, nil, err2
 		}
 		if parameters.MinHealthyReplicas != "" {
 			replicaSet, err2 := client.GetReplicaSet(replicaSetName, pod.Namespace)
@@ -177,7 +177,7 @@ func (a Actionner) Run(event *events.Event, action *rules.Action) (utils.LogLine
 					Objects: objects,
 					Status:  utils.FailureStr,
 					Error:   err2.Error(),
-				}, nil, nil
+				}, nil, err2
 			}
 			minHealthyReplicasValue, kind, err2 := helpers.ParseMinHealthyReplicas(parameters.MinHealthyReplicas)
 			if err2 != nil {
@@ -185,7 +185,7 @@ func (a Actionner) Run(event *events.Event, action *rules.Action) (utils.LogLine
 					Objects: objects,
 					Status:  utils.FailureStr,
 					Error:   err2.Error(),
-				}, nil, nil
+				}, nil, err2
 			}
 			switch kind {
 			case "absolut":
@@ -195,7 +195,7 @@ func (a Actionner) Run(event *events.Event, action *rules.Action) (utils.LogLine
 						Objects: objects,
 						Status:  utils.FailureStr,
 						Error:   err2.Error(),
-					}, nil, nil
+					}, nil, err2
 				}
 				if healthyReplicasCount < minHealthyReplicasValue {
 					return utils.LogLine{
@@ -211,7 +211,7 @@ func (a Actionner) Run(event *events.Event, action *rules.Action) (utils.LogLine
 						Objects: objects,
 						Status:  utils.FailureStr,
 						Error:   err2.Error(),
-					}, nil, nil
+					}, nil, err2
 				}
 				if healthyReplicasPercent < minHealthyReplicasValue {
 					return utils.LogLine{
