@@ -1,12 +1,20 @@
 package smtp
 
 import (
+	"bytes"
+	"errors"
 	"io"
 	"mime"
 	"mime/multipart"
+	"net"
 	"net/mail"
 	"strings"
+	"sync"
 	"testing"
+	"time"
+
+	sasl "github.com/emersion/go-sasl"
+	gosmtp "github.com/emersion/go-smtp"
 
 	"github.com/falcosecurity/falco-talon/utils"
 )
@@ -104,5 +112,181 @@ func TestNewPayloadSubjectHeader(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+type testSMTPBackend struct {
+	mu           sync.Mutex
+	requireAuth  bool
+	wantUser     string
+	wantPass     string
+	authed       bool
+	from         string
+	to           []string
+	data         string
+	logoutCalled chan struct{}
+}
+
+func (b *testSMTPBackend) NewSession(_ *gosmtp.Conn) (gosmtp.Session, error) {
+	if b.requireAuth {
+		return &testSMTPAuthSession{testSMTPSession: testSMTPSession{backend: b}}, nil
+	}
+	return &testSMTPSession{backend: b}, nil
+}
+
+type testSMTPSession struct {
+	backend *testSMTPBackend
+}
+
+func (s *testSMTPSession) Mail(from string, _ *gosmtp.MailOptions) error {
+	s.backend.mu.Lock()
+	defer s.backend.mu.Unlock()
+	s.backend.from = from
+	return nil
+}
+
+func (s *testSMTPSession) Rcpt(to string, _ *gosmtp.RcptOptions) error {
+	s.backend.mu.Lock()
+	defer s.backend.mu.Unlock()
+	s.backend.to = append(s.backend.to, to)
+	return nil
+}
+
+func (s *testSMTPSession) Data(r io.Reader) error {
+	var buf bytes.Buffer
+	if _, err := io.Copy(&buf, r); err != nil {
+		return err
+	}
+	s.backend.mu.Lock()
+	defer s.backend.mu.Unlock()
+	s.backend.data = buf.String()
+	return nil
+}
+
+func (s *testSMTPSession) Reset() {}
+
+func (s *testSMTPSession) Logout() error {
+	select {
+	case <-s.backend.logoutCalled:
+	default:
+		close(s.backend.logoutCalled)
+	}
+	return nil
+}
+
+type testSMTPAuthSession struct {
+	testSMTPSession
+}
+
+func (s *testSMTPAuthSession) AuthMechanisms() []string {
+	return []string{sasl.Plain}
+}
+
+func (s *testSMTPAuthSession) Auth(mech string) (sasl.Server, error) {
+	if mech != sasl.Plain {
+		return nil, errors.New("unsupported mechanism")
+	}
+	return sasl.NewPlainServer(func(_, username, password string) error {
+		s.backend.mu.Lock()
+		defer s.backend.mu.Unlock()
+		if username != s.backend.wantUser || password != s.backend.wantPass {
+			return errors.New("invalid credentials")
+		}
+		s.backend.authed = true
+		return nil
+	}), nil
+}
+
+func startTestSMTPServer(t *testing.T, backend *testSMTPBackend) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	srv := gosmtp.NewServer(backend)
+	srv.AllowInsecureAuth = true
+	go func() {
+		_ = srv.Serve(ln)
+	}()
+	t.Cleanup(func() {
+		_ = srv.Close()
+		_ = ln.Close()
+	})
+	return ln.Addr().String()
+}
+
+func TestSendWithoutAuth(t *testing.T) {
+	previous := parameters
+	t.Cleanup(func() { parameters = previous })
+
+	backend := &testSMTPBackend{logoutCalled: make(chan struct{})}
+	addr := startTestSMTPServer(t, backend)
+
+	parameters = &Parameters{
+		HostPort: addr,
+		From:     "falco@example.com",
+		To:       "user@example.com, other@example.com",
+	}
+
+	if err := Send(Payload{Body: "Subject: test\r\n\r\nhello"}); err != nil {
+		t.Fatalf("Send without auth returned error: %v", err)
+	}
+
+	select {
+	case <-backend.logoutCalled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("expected SMTP client to close connection after Send")
+	}
+
+	backend.mu.Lock()
+	defer backend.mu.Unlock()
+	if backend.from != "falco@example.com" {
+		t.Errorf("from = %q, want %q", backend.from, "falco@example.com")
+	}
+	if len(backend.to) != 2 || backend.to[0] != "user@example.com" || backend.to[1] != "other@example.com" {
+		t.Errorf("to = %v, want [user@example.com other@example.com]", backend.to)
+	}
+	if !strings.Contains(backend.data, "hello") {
+		t.Errorf("data = %q, want body containing %q", backend.data, "hello")
+	}
+}
+
+func TestSendWithAuth(t *testing.T) {
+	previous := parameters
+	t.Cleanup(func() { parameters = previous })
+
+	backend := &testSMTPBackend{
+		requireAuth:  true,
+		wantUser:     "smtp-user",
+		wantPass:     "smtp-pass",
+		logoutCalled: make(chan struct{}),
+	}
+	addr := startTestSMTPServer(t, backend)
+
+	parameters = &Parameters{
+		HostPort: addr,
+		User:     "smtp-user",
+		Password: "smtp-pass",
+		From:     "falco@example.com",
+		To:       "user@example.com",
+	}
+
+	if err := Send(Payload{Body: "Subject: auth\r\n\r\nhello auth"}); err != nil {
+		t.Fatalf("Send with auth returned error: %v", err)
+	}
+
+	select {
+	case <-backend.logoutCalled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("expected SMTP client to close connection after Send")
+	}
+
+	backend.mu.Lock()
+	defer backend.mu.Unlock()
+	if !backend.authed {
+		t.Error("expected SMTP AUTH to be performed when credentials are configured")
+	}
+	if !strings.Contains(backend.data, "hello auth") {
+		t.Errorf("data = %q, want body containing %q", backend.data, "hello auth")
 	}
 }
