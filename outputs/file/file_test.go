@@ -57,7 +57,7 @@ func TestRunExpandsEnvInDestination(t *testing.T) {
 				t.Fatalf("expected file in %q, got %q", tmpDir, dst)
 			}
 
-			got, err := os.ReadFile(dst)
+			got, err := os.ReadFile(dst) // #nosec G304 -- test reads file written to t.TempDir()
 			if err != nil {
 				t.Fatalf("read written file %q: %v", dst, err)
 			}
