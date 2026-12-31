@@ -124,7 +124,7 @@ func Notify(actx context.Context, rule *rules.Rule, action *rules.Action, event 
 		enabledNotifiers[i] = true
 	}
 
-	logN := utils.LogLine{
+	base := utils.LogLine{
 		Message:   "notification",
 		Rule:      rule.GetName(),
 		Action:    action.GetName(),
@@ -132,10 +132,10 @@ func Notify(actx context.Context, rule *rules.Rule, action *rules.Action, event 
 		TraceID:   event.TraceID,
 	}
 
-	logN.Stage = "action"
+	base.Stage = "action"
 	if log.OutputTarget != "" {
-		logN.OutputTarget = log.OutputTarget
-		logN.Stage = "output"
+		base.OutputTarget = log.OutputTarget
+		base.Stage = "output"
 	}
 
 	obj := make(map[string]string, len(log.Objects))
@@ -146,6 +146,7 @@ func Notify(actx context.Context, rule *rules.Rule, action *rules.Action, event 
 
 	for i := range enabledNotifiers {
 		if n := ListDefaultNotifiers().FindNotifier(i); n != nil {
+			logN := base
 			logN.Notifier = i
 			tracer := traces.GetTracer()
 			_, span := tracer.Start(actx, "notification",
@@ -158,13 +159,12 @@ func Notify(actx context.Context, rule *rules.Rule, action *rules.Action, event 
 				logN.Status = utils.FailureStr
 				logN.Error = err.Error()
 				utils.PrintLog(utils.ErrorStr, logN)
-				metrics.IncreaseCounter(log)
 			} else {
 				span.SetStatus(codes.Ok, "notification successfully sent")
 				logN.Status = utils.SuccessStr
 				utils.PrintLog(utils.InfoStr, logN)
-				metrics.IncreaseCounter(logN)
 			}
+			metrics.IncreaseCounter(logN)
 			span.End()
 		}
 	}
