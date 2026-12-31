@@ -124,3 +124,26 @@ func TestChecksNonExistentDestination(t *testing.T) {
 		t.Fatalf("expected error to mention expanded path %q, got %q", missingDir, err.Error())
 	}
 }
+
+func TestChecksRegularFileDestination(t *testing.T) {
+	t.Parallel()
+
+	regularFile := filepath.Join(t.TempDir(), "not-a-dir")
+	if err := os.WriteFile(regularFile, []byte("data"), 0600); err != nil {
+		t.Fatalf("create regular file: %v", err)
+	}
+
+	out := Register()
+	output := &rules.Output{
+		Parameters: map[string]any{
+			"destination": regularFile,
+		},
+	}
+	err := out.Checks(output)
+	if err == nil {
+		t.Fatal("expected error for regular file destination, got nil")
+	}
+	if !strings.Contains(err.Error(), "not a folder") {
+		t.Fatalf("expected error to mention not a folder, got %q", err.Error())
+	}
+}
