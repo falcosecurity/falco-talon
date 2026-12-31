@@ -73,7 +73,9 @@ const (
 	nodeStr        = "node"
 )
 
-type Actionner struct{}
+type Actionner struct {
+	client *k8s.Client
+}
 
 func Register() *Actionner {
 	return new(Actionner)
@@ -127,7 +129,10 @@ func (a Actionner) Run(event *events.Event, action *rules.Action) (utils.LogLine
 		}, nil, err
 	}
 
-	client := k8s.GetClient()
+	client := a.client
+	if client == nil {
+		client = k8s.GetClient()
+	}
 
 	var kind string
 	var node *corev1.Node
@@ -209,26 +214,34 @@ func (a Actionner) Run(event *events.Event, action *rules.Action) (utils.LogLine
 		}, nil, err
 	}
 
-	payload = make([]patch, 0)
-	action.GetParameters()
+	removeLabels := make(map[string]any)
 	for i, j := range parameters.Labels {
 		if fmt.Sprintf("%v", j) != "" {
 			continue
 		}
-		payload = append(payload, patch{
-			Op:   "remove",
-			Path: metadataLabels + strings.ReplaceAll(i, "/", "~1"),
-		})
+		removeLabels[i] = nil
 	}
 
-	payloadBytes, _ = json.Marshal(payload)
-	if kind == nodeStr {
-		_, err = client.Clientset.CoreV1().Nodes().Patch(context.Background(), node.Name, types.JSONPatchType, payloadBytes, metav1.PatchOptions{})
-	} else {
-		_, err = client.Clientset.CoreV1().Pods(namespace).Patch(context.Background(), podName, types.JSONPatchType, payloadBytes, metav1.PatchOptions{})
-	}
-	if err != nil {
-		if err.Error() != "the server rejected our request due to an error in our request" {
+	if len(removeLabels) > 0 {
+		mergePayload := map[string]any{
+			"metadata": map[string]any{
+				"labels": removeLabels,
+			},
+		}
+		payloadBytes, err = json.Marshal(mergePayload)
+		if err != nil {
+			return utils.LogLine{
+				Objects: objects,
+				Error:   err.Error(),
+				Status:  utils.FailureStr,
+			}, nil, err
+		}
+		if kind == nodeStr {
+			_, err = client.Clientset.CoreV1().Nodes().Patch(context.Background(), node.Name, types.MergePatchType, payloadBytes, metav1.PatchOptions{})
+		} else {
+			_, err = client.Clientset.CoreV1().Pods(namespace).Patch(context.Background(), podName, types.MergePatchType, payloadBytes, metav1.PatchOptions{})
+		}
+		if err != nil {
 			return utils.LogLine{
 				Objects: objects,
 				Error:   err.Error(),
