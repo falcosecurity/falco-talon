@@ -3,18 +3,24 @@
 package evict
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	policyv1 "k8s.io/api/policy/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
+	"k8s.io/client-go/rest/fake"
+	"k8s.io/client-go/util/flowcontrol"
 
 	"github.com/falcosecurity/falco-talon/internal/events"
 	k8s "github.com/falcosecurity/falco-talon/internal/kubernetes/client"
@@ -152,6 +158,46 @@ func TestEvict(t *testing.T) {
 				t.Fatalf("unexpected eviction count: %d", got)
 			}
 		})
+	}
+}
+
+func TestWaitForRemovalThrottled(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// The next token is a second away, beyond the entire observation window.
+		limiter := flowcontrol.NewTokenBucketRateLimiter(1, 1)
+		if !limiter.TryAccept() {
+			t.Fatal("expected a full bucket")
+		}
+		httpClient := fake.CreateHTTPClient(func(*http.Request) (*http.Response, error) {
+			t.Error("a throttled GET reached the transport")
+			return nil, errors.New("unexpected request")
+		})
+		client, err := kubernetes.NewForConfigAndClient(&rest.Config{RateLimiter: limiter}, httpClient)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "web-0", Namespace: "shop"}}
+		const timeout = 100 * time.Millisecond
+		start := time.Now()
+		err = waitForRemoval(k8s.Client{Clientset: client}, pod, timeout)
+		if err == nil || !strings.Contains(err.Error(), "not observed") || time.Since(start) != timeout {
+			t.Fatalf("want removal timeout after %s, got %v after %s", timeout, err, time.Since(start))
+		}
+	})
+}
+
+func TestWaitForRemovalReadDeadline(t *testing.T) {
+	httpClient := fake.CreateHTTPClient(func(*http.Request) (*http.Response, error) {
+		return nil, context.DeadlineExceeded
+	})
+	client, err := kubernetes.NewForConfigAndClient(&rest.Config{}, httpClient)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "web-0", Namespace: "shop"}}
+	err = waitForRemoval(k8s.Client{Clientset: client}, pod, time.Minute)
+	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "checking pod removal failed") {
+		t.Fatalf("want early read failure, got %v", err)
 	}
 }
 
