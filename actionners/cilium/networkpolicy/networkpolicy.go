@@ -341,19 +341,15 @@ func (a Actionner) Run(event *events.Event, action *rules.Action) (utils.LogLine
 
 	denyRule = createDenyEgressRule([]string{event.GetRemoteIP() + mask32})
 
-	for i := range payload.Spec.EgressDeny {
-		if !denyEgressRuleExists(&payload.Spec.EgressDeny[i], denyRule) {
-			payload.Spec.EgressDeny = append(payload.Spec.EgressDeny, *denyRule)
-		}
+	if !denyEgressRuleExists(payload.Spec.EgressDeny, denyRule) {
+		payload.Spec.EgressDeny = append(payload.Spec.EgressDeny, *denyRule)
 	}
 
-	for i := range payload.Spec.Egress {
-		if !egressRuleExists(&payload.Spec.Egress[i], allowCIDRRule) && allowCIDRRule != nil {
-			payload.Spec.Egress = append(payload.Spec.Egress, *allowCIDRRule)
-		}
-		if !egressRuleExists(&payload.Spec.Egress[i], allowNamespacesRule) && allowNamespacesRule != nil {
-			payload.Spec.Egress = append(payload.Spec.Egress, *allowNamespacesRule)
-		}
+	if allowCIDRRule != nil && !egressRuleExists(payload.Spec.Egress, allowCIDRRule) {
+		payload.Spec.Egress = append(payload.Spec.Egress, *allowCIDRRule)
+	}
+	if allowNamespacesRule != nil && !egressRuleExists(payload.Spec.Egress, allowNamespacesRule) {
+		payload.Spec.Egress = append(payload.Spec.Egress, *allowNamespacesRule)
 	}
 
 	_, err = ciliumClient.CiliumV2().CiliumNetworkPolicies(namespace).Update(context.Background(), &payload, metav1.UpdateOptions{})
@@ -383,8 +379,9 @@ func createAllowNamespaceEgressRule(parameters Parameters) *api.EgressRule {
 		return nil
 	}
 
-	selector := api.EndpointSelector{
-		LabelSelector: &v1.LabelSelector{
+	selector := api.NewESFromK8sLabelSelector(
+		"",
+		&v1.LabelSelector{
 			MatchExpressions: []v1.LabelSelectorRequirement{
 				{
 					Key:      namespaceKey,
@@ -393,7 +390,7 @@ func createAllowNamespaceEgressRule(parameters Parameters) *api.EgressRule {
 				},
 			},
 		},
-	}
+	)
 
 	rule := api.EgressRule{
 		EgressCommonRule: api.EgressCommonRule{
@@ -438,12 +435,22 @@ func createDenyEgressRule(ips []string) *api.EgressDenyRule {
 	return &r
 }
 
-func egressRuleExists(rule *api.EgressRule, newRule *api.EgressRule) bool {
-	return rule.DeepEqual(newRule)
+func egressRuleExists(rules []api.EgressRule, newRule *api.EgressRule) bool {
+	for i := range rules {
+		if rules[i].DeepEqual(newRule) {
+			return true
+		}
+	}
+	return false
 }
 
-func denyEgressRuleExists(denyEgressRule *api.EgressDenyRule, newDenyEgressRule *api.EgressDenyRule) bool {
-	return denyEgressRule.DeepEqual(newDenyEgressRule)
+func denyEgressRuleExists(rules []api.EgressDenyRule, newRule *api.EgressDenyRule) bool {
+	for i := range rules {
+		if rules[i].DeepEqual(newRule) {
+			return true
+		}
+	}
+	return false
 }
 
 func (a Actionner) CheckParameters(action *rules.Action) error {
