@@ -25,7 +25,7 @@ type Event struct {
 }
 
 const (
-	trimPrefix = "(?i)^\\d{2}:\\d{2}:\\d{2}\\.\\d{9}\\:\\ (Debug|Info|Informational|Notice|Warning|Error|Critical|Alert|Emergency)"
+	trimPrefix = "(?i)^\\d{2}:\\d{2}:\\d{2}\\.\\d{9}\\:\\ (Debug|Informational|Info|Notice|Warning|Error|Critical|Alert|Emergency)"
 )
 
 var regTrimPrefix *regexp.Regexp
