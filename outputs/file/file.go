@@ -64,8 +64,12 @@ func (o Output) Checks(output *rules.Output) error {
 	}
 
 	dstFolder := os.ExpandEnv(parameters.Destination)
-	if _, err := os.Stat(dstFolder); os.IsNotExist(err) {
+	info, err := os.Stat(dstFolder)
+	if err != nil {
 		return fmt.Errorf("folder '%v' does not exist", dstFolder)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("'%v' is not a folder", dstFolder)
 	}
 
 	return nil
