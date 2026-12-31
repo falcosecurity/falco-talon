@@ -116,15 +116,15 @@ func TestNewPayloadSubjectHeader(t *testing.T) {
 }
 
 type testSMTPBackend struct {
-	mu           sync.Mutex
-	requireAuth  bool
+	logoutCalled chan struct{}
 	wantUser     string
 	wantPass     string
-	authed       bool
 	from         string
-	to           []string
 	data         string
-	logoutCalled chan struct{}
+	to           []string
+	mu           sync.Mutex
+	requireAuth  bool
+	authed       bool
 }
 
 func (b *testSMTPBackend) NewSession(_ *gosmtp.Conn) (gosmtp.Session, error) {
