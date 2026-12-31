@@ -23,10 +23,15 @@ import (
 )
 
 const (
-	Name        = "evict"
-	Category    = "kubernetes"
-	Description = "Request eviction of a pod, skipping pods without a matching PodDisruptionBudget by default"
-	Permissions = `apiVersion: rbac.authorization.k8s.io/v1
+	Name          = "evict"
+	Category      = "kubernetes"
+	Description   = "Request eviction of a pod, skipping pods without a matching PodDisruptionBudget by default"
+	Source        = "syscalls"
+	Continue      = false
+	UseContext    = false
+	AllowOutput   = false
+	RequireOutput = false
+	Permissions   = `apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
   name: falco-talon
@@ -55,6 +60,8 @@ rules:
 `
 )
 
+const ignoredStr = "ignored"
+
 type Parameters struct {
 	GracePeriodSeconds *int64 `mapstructure:"grace_period_seconds" validate:"omitempty,gte=0"`
 	// Bound whole seconds before converting to time.Duration.
@@ -77,10 +84,14 @@ func (a Actionner) Information() models.Information {
 		Category:             Category,
 		FullName:             Category + ":" + Name,
 		Description:          Description,
-		Source:               "syscalls",
+		Source:               Source,
 		RequiredOutputFields: []string{"k8s.ns.name", "k8s.pod.name"},
 		Permissions:          Permissions,
 		Example:              Example,
+		Continue:             Continue,
+		UseContext:           UseContext,
+		AllowOutput:          AllowOutput,
+		RequireOutput:        RequireOutput,
 	}
 }
 
@@ -140,7 +151,7 @@ func (a Actionner) RunWithClient(client k8s.Client, event *events.Event, action 
 		return failure(err)
 	}
 	if reason != "" {
-		log.Status, log.Output = "ignored", reason
+		log.Status, log.Output = ignoredStr, reason
 		return log, nil, nil
 	}
 
@@ -201,7 +212,14 @@ func skipReason(client k8s.Client, pod *corev1.Pod, p Parameters) (string, error
 
 func waitForRemoval(client k8s.Client, pod *corev1.Pod, timeout time.Duration) error {
 	pods := client.CoreV1().Pods(pod.Namespace)
-	err := wait.PollUntilContextTimeout(context.Background(), 500*time.Millisecond, timeout, true, func(ctx context.Context) (bool, error) {
+	// A deadline lets client-go's rate limiter reject a GET before the window
+	// expires. Cancel at expiry so even a pending token wait ends with the poll.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	timer := time.AfterFunc(timeout, cancel)
+	defer timer.Stop()
+
+	err := wait.PollUntilContextCancel(ctx, 500*time.Millisecond, true, func(ctx context.Context) (bool, error) {
 		current, err := pods.Get(ctx, pod.Name, metav1.GetOptions{})
 		if apierrors.IsNotFound(err) {
 			return true, nil
@@ -212,7 +230,7 @@ func waitForRemoval(client k8s.Client, pod *corev1.Pod, timeout time.Duration) e
 		// A StatefulSet can already have recreated the pod under the same name.
 		return current.UID != pod.UID, nil
 	})
-	if errors.Is(err, context.DeadlineExceeded) {
+	if err != nil && ctx.Err() != nil {
 		return fmt.Errorf("eviction accepted but original pod removal was not observed within %s", timeout)
 	}
 	if err != nil {
