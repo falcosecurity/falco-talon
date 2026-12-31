@@ -125,7 +125,7 @@ func TestRunCreatesPolicyWithMatchingSelectors(t *testing.T) {
 		"k8s.pod.name": "web", "k8s.ns.name": "shop", "fd.rip": "203.0.113.7",
 	}}
 	action := &rules.Action{Parameters: map[string]any{"allow_namespaces": []string{"blue-ns", "green-ns"}}}
-	if _, _, err := Register().Run(event, action); err != nil {
+	if _, _, err = Register().Run(event, action); err != nil {
 		t.Fatalf("run: %v", err)
 	}
 
