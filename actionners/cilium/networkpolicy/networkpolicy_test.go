@@ -9,12 +9,17 @@ import (
 	"testing"
 
 	v2 "github.com/cilium/cilium/pkg/k8s/apis/cilium.io/v2"
+	v1 "github.com/cilium/cilium/pkg/k8s/slim/k8s/apis/meta/v1"
 	ciliumLabels "github.com/cilium/cilium/pkg/labels"
+	"github.com/cilium/cilium/pkg/policy/api"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	k8sclient "k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/tools/clientcmd"
 
 	"github.com/falcosecurity/falco-talon/configuration"
 	"github.com/falcosecurity/falco-talon/internal/events"
+	k8s "github.com/falcosecurity/falco-talon/internal/kubernetes/client"
 	"github.com/falcosecurity/falco-talon/internal/rules"
 )
 
@@ -107,6 +112,14 @@ func TestRunCreatesPolicyWithMatchingSelectors(t *testing.T) {
 	if err := Register().Init(); err != nil {
 		t.Fatalf("init: %v", err)
 	}
+	restCfg, err := clientcmd.BuildConfigFromFlags("", kubeconfig)
+	if err != nil {
+		t.Fatalf("build rest config: %v", err)
+	}
+	k8s.GetClient().Clientset, err = k8sclient.NewForConfig(restCfg)
+	if err != nil {
+		t.Fatalf("new k8s clientset: %v", err)
+	}
 
 	event := &events.Event{OutputFields: map[string]any{
 		"k8s.pod.name": "web", "k8s.ns.name": "shop", "fd.rip": "203.0.113.7",
@@ -137,5 +150,197 @@ func TestRunCreatesPolicyWithMatchingSelectors(t *testing.T) {
 		if allowed.Matches(endpoint(namespace, nil)) {
 			t.Errorf("the policy allows the namespace %q: %s", namespace, allowed.String())
 		}
+	}
+}
+
+func TestRunUpdatesPolicyWithoutDuplicatingRules(t *testing.T) {
+	podLabels := map[string]string{"app": "web"}
+	params := Parameters{
+		AllowCIDR:       []string{"192.168.1.0/24"},
+		AllowNamespaces: []string{"blue-ns"},
+	}
+	existing := v2.CiliumNetworkPolicy{
+		TypeMeta: metav1.TypeMeta{APIVersion: "cilium.io/v2", Kind: "CiliumNetworkPolicy"},
+		ObjectMeta: metav1.ObjectMeta{
+			Name:            "web",
+			Namespace:       "shop",
+			ResourceVersion: "1",
+		},
+		Spec: &api.Rule{
+			EndpointSelector: api.NewESFromK8sLabelSelector(
+				ciliumLabels.LabelSourceK8sKeyPrefix,
+				&v1.LabelSelector{MatchLabels: podLabels},
+			),
+			EgressDeny: []api.EgressDenyRule{
+				*createDenyEgressRule([]string{"203.0.113.1/32"}),
+				*createDenyEgressRule([]string{"203.0.113.2/32"}),
+			},
+			Egress: []api.EgressRule{
+				*createAllowCIDREgressRule(params),
+				*createAllowNamespaceEgressRule(params),
+			},
+		},
+	}
+
+	var updated v2.CiliumNetworkPolicy
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var answer any
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/v1/namespaces/shop/pods/web":
+			answer = corev1.Pod{
+				TypeMeta:   metav1.TypeMeta{APIVersion: "v1", Kind: "Pod"},
+				ObjectMeta: metav1.ObjectMeta{Name: "web", Namespace: "shop", Labels: podLabels},
+			}
+		case "GET /apis/cilium.io/v2/namespaces/shop/ciliumnetworkpolicies/web":
+			answer = &existing
+		case "PUT /apis/cilium.io/v2/namespaces/shop/ciliumnetworkpolicies/web":
+			if err := json.NewDecoder(r.Body).Decode(&updated); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			existing = updated
+			answer = &updated
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(answer)
+	}))
+	defer server.Close()
+
+	kubeconfig := filepath.Join(t.TempDir(), "kubeconfig")
+	content := `{"apiVersion":"v1","kind":"Config","current-context":"c",
+"clusters":[{"name":"c","cluster":{"server":"` + server.URL + `"}}],
+"contexts":[{"name":"c","context":{"cluster":"c"}}]}`
+	if err := os.WriteFile(kubeconfig, []byte(content), 0o600); err != nil {
+		t.Fatalf("write kubeconfig: %v", err)
+	}
+	configuration.GetConfiguration().KubeConfig = kubeconfig
+	if err := Register().Init(); err != nil {
+		t.Fatalf("init: %v", err)
+	}
+	restCfg, err := clientcmd.BuildConfigFromFlags("", kubeconfig)
+	if err != nil {
+		t.Fatalf("build rest config: %v", err)
+	}
+	k8s.GetClient().Clientset, err = k8sclient.NewForConfig(restCfg)
+	if err != nil {
+		t.Fatalf("new k8s clientset: %v", err)
+	}
+
+	action := &rules.Action{Parameters: map[string]any{
+		"allow_cidr":       []string{"192.168.1.0/24"},
+		"allow_namespaces": []string{"blue-ns"},
+	}}
+
+	// 1) New remote IP should be appended once, without duplicating existing Egress rules.
+	eventNew := &events.Event{OutputFields: map[string]any{
+		"k8s.pod.name": "web", "k8s.ns.name": "shop", "fd.rip": "203.0.113.3",
+	}}
+	if _, _, err := Register().Run(eventNew, action); err != nil {
+		t.Fatalf("run (new IP): %v", err)
+	}
+	if len(updated.Spec.EgressDeny) != 3 {
+		t.Errorf("expected 3 EgressDeny rules after adding new IP, got %d", len(updated.Spec.EgressDeny))
+	}
+	if len(updated.Spec.Egress) != 2 {
+		t.Errorf("expected 2 Egress rules without duplicates, got %d", len(updated.Spec.Egress))
+	}
+
+	// 2) Already-present remote IP should not be appended again.
+	eventDup := &events.Event{OutputFields: map[string]any{
+		"k8s.pod.name": "web", "k8s.ns.name": "shop", "fd.rip": "203.0.113.1",
+	}}
+	if _, _, err := Register().Run(eventDup, action); err != nil {
+		t.Fatalf("run (existing IP): %v", err)
+	}
+	if len(updated.Spec.EgressDeny) != 3 {
+		t.Errorf("expected 3 EgressDeny rules after repeating existing IP, got %d", len(updated.Spec.EgressDeny))
+	}
+	if len(updated.Spec.Egress) != 2 {
+		t.Errorf("expected 2 Egress rules after repeating existing IP, got %d", len(updated.Spec.Egress))
+	}
+}
+
+func TestRunUpdatesPolicyWithEmptyRules(t *testing.T) {
+	podLabels := map[string]string{"app": "web"}
+	existing := v2.CiliumNetworkPolicy{
+		TypeMeta: metav1.TypeMeta{APIVersion: "cilium.io/v2", Kind: "CiliumNetworkPolicy"},
+		ObjectMeta: metav1.ObjectMeta{
+			Name:            "web",
+			Namespace:       "shop",
+			ResourceVersion: "1",
+		},
+		Spec: &api.Rule{
+			EndpointSelector: api.NewESFromK8sLabelSelector(
+				ciliumLabels.LabelSourceK8sKeyPrefix,
+				&v1.LabelSelector{MatchLabels: podLabels},
+			),
+		},
+	}
+
+	var updated v2.CiliumNetworkPolicy
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var answer any
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/v1/namespaces/shop/pods/web":
+			answer = corev1.Pod{
+				TypeMeta:   metav1.TypeMeta{APIVersion: "v1", Kind: "Pod"},
+				ObjectMeta: metav1.ObjectMeta{Name: "web", Namespace: "shop", Labels: podLabels},
+			}
+		case "GET /apis/cilium.io/v2/namespaces/shop/ciliumnetworkpolicies/web":
+			answer = &existing
+		case "PUT /apis/cilium.io/v2/namespaces/shop/ciliumnetworkpolicies/web":
+			if err := json.NewDecoder(r.Body).Decode(&updated); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			answer = &updated
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(answer)
+	}))
+	defer server.Close()
+
+	kubeconfig := filepath.Join(t.TempDir(), "kubeconfig")
+	content := `{"apiVersion":"v1","kind":"Config","current-context":"c",
+"clusters":[{"name":"c","cluster":{"server":"` + server.URL + `"}}],
+"contexts":[{"name":"c","context":{"cluster":"c"}}]}`
+	if err := os.WriteFile(kubeconfig, []byte(content), 0o600); err != nil {
+		t.Fatalf("write kubeconfig: %v", err)
+	}
+	configuration.GetConfiguration().KubeConfig = kubeconfig
+	if err := Register().Init(); err != nil {
+		t.Fatalf("init: %v", err)
+	}
+	restCfg, err := clientcmd.BuildConfigFromFlags("", kubeconfig)
+	if err != nil {
+		t.Fatalf("build rest config: %v", err)
+	}
+	k8s.GetClient().Clientset, err = k8sclient.NewForConfig(restCfg)
+	if err != nil {
+		t.Fatalf("new k8s clientset: %v", err)
+	}
+
+	event := &events.Event{OutputFields: map[string]any{
+		"k8s.pod.name": "web", "k8s.ns.name": "shop", "fd.rip": "203.0.113.9",
+	}}
+	action := &rules.Action{Parameters: map[string]any{
+		"allow_cidr":       []string{"192.168.1.0/24"},
+		"allow_namespaces": []string{"blue-ns"},
+	}}
+	if _, _, err := Register().Run(event, action); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+
+	if len(updated.Spec.EgressDeny) != 1 {
+		t.Errorf("expected 1 EgressDeny rule when existing slice is empty, got %d", len(updated.Spec.EgressDeny))
+	}
+	if len(updated.Spec.Egress) != 2 {
+		t.Errorf("expected 2 Egress rules when existing slice is empty, got %d", len(updated.Spec.Egress))
 	}
 }
