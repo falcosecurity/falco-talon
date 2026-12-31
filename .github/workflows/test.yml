@@ -8,10 +8,6 @@ permissions:
 
 jobs:
   test:
-    strategy:
-      matrix:
-        go-version: [1.22.x]
-
     runs-on: ubuntu-latest
 
     steps:
@@ -21,7 +17,7 @@ jobs:
     - name: Install Go
       uses: actions/setup-go@v4
       with:
-        go-version: ${{ matrix.go-version }}
+        go-version-file: go.mod
 
     - name: Run Mage
       uses: magefile/mage-action@v3
