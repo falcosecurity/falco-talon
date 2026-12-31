@@ -200,7 +200,6 @@ func NewPayload(log utils.LogLine) (Payload, error) {
 
 func Send(payload Payload) error {
 	to := strings.Split(strings.ReplaceAll(parameters.To, " ", ""), ",")
-	auth := sasl.NewPlainClient("", parameters.User, parameters.Password)
 
 	var smtpClient *gosmtp.Client
 	var err error
@@ -216,14 +215,18 @@ func Send(payload Payload) error {
 	if err != nil {
 		return err
 	}
+	defer func() {
+		_ = smtpClient.Close()
+	}()
 
-	err = smtpClient.Auth(auth)
-	if err != nil {
+	if parameters.User != "" || parameters.Password != "" {
+		auth := sasl.NewPlainClient("", parameters.User, parameters.Password)
+		if err = smtpClient.Auth(auth); err != nil {
+			return err
+		}
+	}
+	if err = smtpClient.SendMail(parameters.From, to, strings.NewReader(payload.Body)); err != nil {
 		return err
 	}
-	err = smtpClient.SendMail(parameters.From, to, strings.NewReader(payload.Body))
-	if err != nil {
-		return err
-	}
-	return nil
+	return smtpClient.Quit()
 }
