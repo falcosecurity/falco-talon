@@ -347,3 +347,122 @@ func TestExtractActionsRulesKeepsPriorityAndSourceWhenOverrideOmitsThem(t *testi
 		t.Fatalf("expected override notifier to be appended, got %#v", rule.Notifiers)
 	}
 }
+
+func TestParseRulesKeepsOverriddenMapParameterKeys(t *testing.T) {
+	rulesFile := filepath.Join(t.TempDir(), "rules.yaml")
+	if err := os.WriteFile(rulesFile, []byte(`
+- action: Labelize Pod
+  actionner: kubernetes:labelize
+  parameters:
+    labels:
+      env: prod
+      team: sec
+      note: default
+  output:
+    target: aws:s3
+    parameters:
+      tags:
+        env: prod
+        owner: platform
+
+- rule: Override Map Keys
+  match:
+    rules:
+      - Test
+  actions:
+    - action: Labelize Pod
+      parameters:
+        labels:
+          env: staging
+          note: ""
+          extra: yes
+      output:
+        parameters:
+          tags:
+            env: staging
+            extra: yes
+`), 0o600); err != nil {
+		t.Fatalf("write rules file: %v", err)
+	}
+
+	parsed := ParseRules([]string{rulesFile})
+	if parsed == nil || len(*parsed) != 1 {
+		t.Fatalf("expected 1 parsed rule, got %#v", parsed)
+	}
+
+	action := (*parsed)[0].Actions[0]
+
+	labels, ok := action.Parameters["labels"].(map[string]any)
+	if !ok {
+		t.Fatalf("expected parameters.labels to be a map, got %#v", action.Parameters["labels"])
+	}
+	if labels["env"] != "staging" {
+		t.Fatalf("expected parameters.labels[env] to stay %q, got %#v", "staging", labels["env"])
+	}
+	if labels["note"] != "" {
+		t.Fatalf("expected parameters.labels[note] to stay %q, got %#v", "", labels["note"])
+	}
+	if labels["team"] != "sec" {
+		t.Fatalf("expected parameters.labels[team] to be inherited as %q, got %#v", "sec", labels["team"])
+	}
+	if labels["extra"] != "yes" {
+		t.Fatalf("expected parameters.labels[extra] to be %q, got %#v", "yes", labels["extra"])
+	}
+
+	tags, ok := action.Output.Parameters["tags"].(map[string]any)
+	if !ok {
+		t.Fatalf("expected output.parameters.tags to be a map, got %#v", action.Output.Parameters["tags"])
+	}
+	if tags["env"] != "staging" {
+		t.Fatalf("expected output.parameters.tags[env] to stay %q, got %#v", "staging", tags["env"])
+	}
+	if tags["owner"] != "platform" {
+		t.Fatalf("expected output.parameters.tags[owner] to be inherited as %q, got %#v", "platform", tags["owner"])
+	}
+	if tags["extra"] != "yes" {
+		t.Fatalf("expected output.parameters.tags[extra] to be %q, got %#v", "yes", tags["extra"])
+	}
+}
+
+func TestParseRulesInheritsOutputMapParametersWithoutPanicking(t *testing.T) {
+	rulesFile := filepath.Join(t.TempDir(), "rules.yaml")
+	if err := os.WriteFile(rulesFile, []byte(`
+- action: Capture Logs
+  actionner: kubernetes:log
+  parameters:
+    labels:
+      env: prod
+  output:
+    target: aws:s3
+    parameters:
+      tags:
+        env: prod
+        owner: platform
+
+- rule: Inherit Output Map
+  match:
+    rules:
+      - Test
+  actions:
+    - action: Capture Logs
+`), 0o600); err != nil {
+		t.Fatalf("write rules file: %v", err)
+	}
+
+	parsed := ParseRules([]string{rulesFile})
+	if parsed == nil || len(*parsed) != 1 {
+		t.Fatalf("expected 1 parsed rule, got %#v", parsed)
+	}
+
+	action := (*parsed)[0].Actions[0]
+
+	labels, ok := action.Parameters["labels"].(map[string]any)
+	if !ok || labels["env"] != "prod" {
+		t.Fatalf("expected inherited parameters.labels[env]=prod, got %#v", action.Parameters["labels"])
+	}
+
+	tags, ok := action.Output.Parameters["tags"].(map[string]any)
+	if !ok || tags["env"] != "prod" || tags["owner"] != "platform" {
+		t.Fatalf("expected inherited output.parameters.tags={env:prod owner:platform}, got %#v", action.Output.Parameters["tags"])
+	}
+}

@@ -143,7 +143,10 @@ func ParseRules(files []string) *[]*Rule {
 								if rule.Actions[n].Parameters[k] == nil {
 									rule.Actions[n].Parameters[k] = make(map[string]any)
 								}
-								rule.Actions[n].Parameters[k].(map[string]any)[s] = t
+								m := rule.Actions[n].Parameters[k].(map[string]any)
+								if _, exists := m[s]; !exists {
+									m[s] = t
+								}
 							}
 						default:
 							if rule.Actions[n].Parameters[k] == nil {
@@ -153,6 +156,9 @@ func ParseRules(files []string) *[]*Rule {
 					}
 					if rule.Actions[n].Output.Target == "" && action.Output.Target != "" {
 						rule.Actions[n].Output.Target = action.Output.Target
+					}
+					if rule.Actions[n].Output.Parameters == nil && len(action.Output.Parameters) != 0 {
+						rule.Actions[n].Output.Parameters = make(map[string]any)
 					}
 					for k, v := range action.Output.Parameters {
 						rt := reflect.TypeOf(v)
@@ -178,13 +184,13 @@ func ParseRules(files []string) *[]*Rule {
 								if rule.Actions[n].Output.Parameters[k] == nil {
 									rule.Actions[n].Output.Parameters[k] = make(map[string]any)
 								}
-								rule.Actions[n].Output.Parameters[k].(map[string]any)[s] = t
+								m := rule.Actions[n].Output.Parameters[k].(map[string]any)
+								if _, exists := m[s]; !exists {
+									m[s] = t
+								}
 							}
 						default:
 							if rule.Actions[n].Output.Parameters[k] == nil {
-								if rule.Actions[n].Output.Parameters == nil {
-									rule.Actions[n].Output.Parameters = make(map[string]any)
-								}
 								rule.Actions[n].Output.Parameters[k] = v
 							}
 						}
