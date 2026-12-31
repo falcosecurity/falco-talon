@@ -64,7 +64,7 @@ func (o Output) Checks(output *rules.Output) error {
 	}
 
 	dstFolder := os.ExpandEnv(parameters.Destination)
-	if _, err := os.Open(dstFolder); os.IsNotExist(err) { // #nosec G304 -- dstFolder comes from the operator-provided configuration
+	if _, err := os.Stat(dstFolder); os.IsNotExist(err) {
 		return fmt.Errorf("folder '%v' does not exist", dstFolder)
 	}
 
@@ -84,7 +84,8 @@ func (o Output) Run(output *rules.Output, data *models.Data) (utils.LogLine, err
 
 	key := helpers.BuildObjectKey(data)
 
-	dstfile := fmt.Sprintf("%v/%v", strings.TrimSuffix(parameters.Destination, "/"), key)
+	dstFolder := os.ExpandEnv(parameters.Destination)
+	dstfile := fmt.Sprintf("%v/%v", strings.TrimSuffix(dstFolder, "/"), key)
 
 	objects := map[string]string{
 		"file":        data.Name,
