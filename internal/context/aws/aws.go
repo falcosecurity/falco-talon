@@ -2,6 +2,7 @@ package aws
 
 import (
 	"context"
+	"errors"
 
 	aws "github.com/falcosecurity/falco-talon/internal/aws/client"
 	"github.com/falcosecurity/falco-talon/internal/events"
@@ -9,6 +10,9 @@ import (
 
 func GetAwsContext(_ *events.Event) (map[string]any, error) {
 	imdsClient := aws.GetImdsClient()
+	if imdsClient == nil {
+		return nil, errors.New("the aws client is not initialized")
+	}
 
 	info, err := imdsClient.GetIAMInfo(context.Background(), nil)
 	if err != nil {

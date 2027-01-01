@@ -1,6 +1,8 @@
 package kubernetes
 
 import (
+	"errors"
+
 	"github.com/falcosecurity/falco-talon/internal/events"
 	kubernetes "github.com/falcosecurity/falco-talon/internal/kubernetes/client"
 )
@@ -10,6 +12,9 @@ func GetNodeContext(event *events.Event) (map[string]any, error) {
 	namespace := event.GetNamespaceName()
 
 	client := kubernetes.GetClient()
+	if client == nil || client.Clientset == nil {
+		return nil, errors.New("the kubernetes client is not initialized")
+	}
 	pod, err := client.GetPod(podName, namespace)
 	if err != nil {
 		return nil, err
