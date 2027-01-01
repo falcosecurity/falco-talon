@@ -2,12 +2,35 @@ package kubernetes
 
 import (
 	"errors"
+	"path/filepath"
 	"testing"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+
+	"github.com/falcosecurity/falco-talon/configuration"
 )
+
+// TestInitDoesNotPublishAHalfBuiltClient consumes the package level sync.Once,
+// so no other test in this package may rely on a working client.
+func TestInitDoesNotPublishAHalfBuiltClient(t *testing.T) {
+	configuration.CreateConfiguration("")
+	configuration.GetConfiguration().KubeConfig = filepath.Join(t.TempDir(), "missing-kubeconfig")
+
+	if err := Init(); err == nil {
+		t.Fatal("expected Init to fail with an unreadable kubeconfig")
+	}
+
+	if c := GetClient(); c != nil {
+		t.Fatalf("expected GetClient to return nil after a failed Init, got %#v", c)
+	}
+
+	// once.Do does not run the body again, so the failure has to be remembered.
+	if err := Init(); err == nil {
+		t.Fatal("expected the second Init to report the initialization failure")
+	}
+}
 
 type targetLookupStub struct {
 	getDeploymentCalled bool
