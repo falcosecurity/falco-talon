@@ -106,23 +106,22 @@ var (
 	client          *Client
 	leaseHolderChan chan string
 	once            sync.Once
+	// initErr is kept at package level: once.Do runs its body only once, so a
+	// failure has to survive for every later call to Init to report it.
+	initErr error
 )
 
 func Init() error {
-	if client != nil {
-		return nil
-	}
-
-	var initErr error
-
 	once.Do(func() {
-		client = new(Client)
+		// The client is only published once it is fully built: a half
+		// initialized one would pass a nil check and panic on first use.
+		c := new(Client)
 		config := configuration.GetConfiguration()
 		var err error
 		if config.KubeConfig != "" {
-			client.RestConfig, err = clientcmd.BuildConfigFromFlags("", config.KubeConfig)
+			c.RestConfig, err = clientcmd.BuildConfigFromFlags("", config.KubeConfig)
 		} else {
-			client.RestConfig, err = rest.InClusterConfig()
+			c.RestConfig, err = rest.InClusterConfig()
 		}
 		if err != nil {
 			initErr = err
@@ -130,7 +129,7 @@ func Init() error {
 		}
 
 		// creates the clientset
-		client.Clientset, err = k8s.NewForConfig(client.RestConfig)
+		c.Clientset, err = k8s.NewForConfig(c.RestConfig)
 		if err != nil {
 			initErr = err
 			return
@@ -151,9 +150,8 @@ func Init() error {
 		}
 		flag.Parse()
 
-		if initErr == nil {
-			utils.PrintLog(utils.InfoStr, utils.LogLine{Message: "init", Category: "kubernetes", Status: utils.SuccessStr})
-		}
+		client = c
+		utils.PrintLog(utils.InfoStr, utils.LogLine{Message: "init", Category: "kubernetes", Status: utils.SuccessStr})
 	})
 
 	return initErr
