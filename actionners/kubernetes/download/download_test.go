@@ -95,3 +95,9 @@ func TestRunReturnsFailureWhenPodDisappearsAfterChecks(t *testing.T) {
 		t.Fatalf("expected pod not found error, got: %v", err)
 	}
 }
+
+func TestInformationUseContext(t *testing.T) {
+	if !(Actionner{}).Information().UseContext {
+		t.Fatal("Information().UseContext = false, want true: the file parameter expands context variables such as $NODE_HOSTNAME")
+	}
+}

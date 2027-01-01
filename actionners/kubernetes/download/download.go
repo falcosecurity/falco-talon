@@ -19,7 +19,7 @@ const (
 	Description   string = "Download a file from a pod"
 	Source        string = "syscalls"
 	Continue      bool   = true
-	UseContext    bool   = false
+	UseContext    bool   = true
 	AllowOutput   bool   = false
 	RequireOutput bool   = true
 	Permissions   string = `apiVersion: rbac.authorization.k8s.io/v1
@@ -83,6 +83,7 @@ func (a Actionner) Information() models.Information {
 		Permissions:          Permissions,
 		Example:              Example,
 		Continue:             Continue,
+		UseContext:           UseContext,
 		AllowOutput:          AllowOutput,
 		RequireOutput:        RequireOutput,
 	}

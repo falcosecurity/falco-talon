@@ -200,6 +200,7 @@ func TestDefaultActionnersUseContext(t *testing.T) {
 	}{
 		{name: "kubernetes:exec", want: true},
 		{name: "kubernetes:script", want: true},
+		{name: "kubernetes:download", want: true},
 		{name: "aws:lambda", want: true},
 		{name: "kubernetes:terminate", want: false},
 		{name: "kubernetes:evict", want: false},
