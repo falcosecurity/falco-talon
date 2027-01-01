@@ -58,10 +58,12 @@ var (
 )
 
 const (
-	jsonPatch = `[{"op": "replace", "path": "/spec/unschedulable", "value": true}]`
+	mergePatch = `{"spec":{"unschedulable":true}}`
 )
 
-type Actionner struct{}
+type Actionner struct {
+	client *k8s.Client
+}
 
 func Register() *Actionner {
 	return new(Actionner)
@@ -100,7 +102,10 @@ func (a Actionner) Run(event *events.Event, _ *rules.Action) (utils.LogLine, *mo
 
 	objects := map[string]string{}
 
-	client := k8s.GetClient()
+	client := a.client
+	if client == nil {
+		client = k8s.GetClient()
+	}
 
 	pod, err := client.GetPod(podName, namespace)
 	if err != nil {
@@ -124,7 +129,7 @@ func (a Actionner) Run(event *events.Event, _ *rules.Action) (utils.LogLine, *mo
 
 	objects["node"] = node.Name
 
-	_, err = client.Clientset.CoreV1().Nodes().Patch(context.Background(), node.Name, types.JSONPatchType, []byte(jsonPatch), metav1.PatchOptions{})
+	_, err = client.Clientset.CoreV1().Nodes().Patch(context.Background(), node.Name, types.MergePatchType, []byte(mergePatch), metav1.PatchOptions{})
 	if err != nil {
 		return utils.LogLine{
 			Objects: objects,
