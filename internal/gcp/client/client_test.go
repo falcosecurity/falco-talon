@@ -32,7 +32,7 @@ func writeServiceAccountJSON(t *testing.T, projectID string) string {
 		Bytes: der,
 	})
 
-	payload := map[string]string{
+	payload := map[string]string{ //nolint:gosec // test fixture with ephemeral RSA key
 		"type":           "service_account",
 		"project_id":     projectID,
 		"private_key_id": "test-key-id",
