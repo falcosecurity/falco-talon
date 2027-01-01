@@ -61,9 +61,7 @@ const (
 	mergePatch = `{"spec":{"unschedulable":true}}`
 )
 
-type Actionner struct {
-	client *k8s.Client
-}
+type Actionner struct{}
 
 func Register() *Actionner {
 	return new(Actionner)
@@ -96,16 +94,16 @@ func (a Actionner) Checks(event *events.Event, _ *rules.Action) error {
 	return k8sChecks.CheckPodExist(event)
 }
 
-func (a Actionner) Run(event *events.Event, _ *rules.Action) (utils.LogLine, *models.Data, error) {
+func (a Actionner) Run(event *events.Event, action *rules.Action) (utils.LogLine, *models.Data, error) {
+	client := k8s.GetClient()
+	return a.RunWithClient(*client, event, action)
+}
+
+func (a Actionner) RunWithClient(client k8s.Client, event *events.Event, _ *rules.Action) (utils.LogLine, *models.Data, error) {
 	podName := event.GetPodName()
 	namespace := event.GetNamespaceName()
 
 	objects := map[string]string{}
-
-	client := a.client
-	if client == nil {
-		client = k8s.GetClient()
-	}
 
 	pod, err := client.GetPod(podName, namespace)
 	if err != nil {

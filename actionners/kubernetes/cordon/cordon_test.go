@@ -86,8 +86,7 @@ func TestCordonRun(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			a := Actionner{client: &k8s.Client{Clientset: cs}}
-			logLine, _, runErr := a.Run(&events.Event{
+			logLine, _, runErr := Register().RunWithClient(k8s.Client{Clientset: cs}, &events.Event{
 				OutputFields: map[string]any{
 					"k8s.ns.name":  "default",
 					"k8s.pod.name": "web-0",
