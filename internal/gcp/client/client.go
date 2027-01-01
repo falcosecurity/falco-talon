@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"os"
 	"sync"
 
 	functionsv2 "cloud.google.com/go/functions/apiv2"
@@ -72,7 +73,13 @@ func Init() error {
 		var err error
 
 		if gcpConfig.CredentialsPath != "" {
-			creds, err = google.CredentialsFromJSONWithType(context.Background(), []byte(gcpConfig.CredentialsPath), google.ServiceAccount, functionServiceScope)
+			var credsData []byte
+			credsData, err = os.ReadFile(gcpConfig.CredentialsPath) // #nosec G304 -- credentials path comes from the operator configuration
+			if err != nil {
+				initErr = fmt.Errorf("unable to read credentials file: %w", err)
+				return
+			}
+			creds, err = google.CredentialsFromJSONWithType(context.Background(), credsData, google.ServiceAccount, functionServiceScope)
 			if err != nil {
 				initErr = fmt.Errorf("unable to load credentials from file: %v", err)
 				return
