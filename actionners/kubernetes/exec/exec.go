@@ -41,6 +41,12 @@ rules:
   verbs:
   - get
   - create
+- apiGroups:
+  - ""
+  resources:
+  - nodes
+  verbs:
+  - get
 `
 	Example string = `- action: Exec a command into the pod
   actionner: kubernetes:exec

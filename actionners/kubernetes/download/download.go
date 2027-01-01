@@ -41,6 +41,12 @@ rules:
   verbs:
   - get
   - create
+- apiGroups:
+  - ""
+  resources:
+  - nodes
+  verbs:
+  - get
 `
 	Example string = `- action: Get logs of the pod
   actionner: kubernetes:download
