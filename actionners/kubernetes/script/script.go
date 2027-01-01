@@ -1,7 +1,6 @@
 package script
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -179,28 +178,27 @@ func (a Actionner) Run(event *events.Event, action *rules.Action) (utils.LogLine
 			err
 	}
 
-	// copy the script to /tmp of the pod
+	// copy the script to /tmp of the first container which accepts it
 	var container string
-	output := new(bytes.Buffer)
-	for i, j := range containers {
-		container = j
+	for _, j := range containers {
 		command := []string{"tee", scriptPath}
-		_, err = client.Exec(namespace, pod, container, command, *script)
-		if err != nil {
-			if i == len(containers)-1 {
-				return utils.LogLine{
-					Objects: objects,
-					Error:   err.Error(),
-					Status:  utils.FailureStr,
-				}, nil, err
-			}
-			continue
+		_, err = client.Exec(namespace, pod, j, command, *script)
+		if err == nil {
+			container = j
+			break
 		}
 	}
+	if container == "" {
+		return utils.LogLine{
+			Objects: objects,
+			Error:   err.Error(),
+			Status:  utils.FailureStr,
+		}, nil, err
+	}
 
-	// run the script
+	// run the script in the container which received it
 	command := []string{*shell, scriptPath}
-	output, err = client.Exec(namespace, pod, container, command, "")
+	output, err := client.Exec(namespace, pod, container, command, "")
 	if err != nil {
 		return utils.LogLine{
 			Objects: objects,
