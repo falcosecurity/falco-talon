@@ -82,6 +82,7 @@ func (a Actionner) Information() models.Information {
 		Permissions:          Permissions,
 		Example:              Example,
 		Continue:             Continue,
+		UseContext:           UseContext,
 		AllowOutput:          AllowOutput,
 		RequireOutput:        RequireOutput,
 	}

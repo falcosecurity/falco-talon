@@ -192,3 +192,29 @@ func TestHandleEventPreservesLargeOutputFieldNumbers(t *testing.T) {
 		t.Fatalf("expected evt.time=1766945163123456789, got %q", got)
 	}
 }
+
+func TestDefaultActionnersUseContext(t *testing.T) {
+	tests := []struct {
+		name string
+		want bool
+	}{
+		{name: "kubernetes:exec", want: true},
+		{name: "kubernetes:script", want: true},
+		{name: "aws:lambda", want: true},
+		{name: "kubernetes:terminate", want: false},
+		{name: "kubernetes:evict", want: false},
+	}
+
+	defaults := ListDefaultActionners()
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			a := defaults.FindActionner(tc.name)
+			if a == nil {
+				t.Fatalf("actionner %q not found in ListDefaultActionners()", tc.name)
+			}
+			if got := a.Information().UseContext; got != tc.want {
+				t.Fatalf("%s Information().UseContext = %v, want %v", tc.name, got, tc.want)
+			}
+		})
+	}
+}
