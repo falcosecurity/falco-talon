@@ -254,6 +254,9 @@ func runAction(mctx context.Context, rule *rules.Rule, action *rules.Action, eve
 	if result.Output != "" {
 		log.Output = result.Output
 	}
+	if result.Result != "" {
+		log.Result = result.Result
+	}
 
 	output := action.GetOutput()
 	if output == nil && data != nil {
@@ -271,7 +274,9 @@ func runAction(mctx context.Context, rule *rules.Rule, action *rules.Action, eve
 		go notifiers.Notify(actx, rule, action, event, log)
 		return err
 	}
-	log.Status = utils.SuccessStr
+	if log.Status == "" {
+		log.Status = utils.SuccessStr
+	}
 	span.AddEvent(result.Output)
 	span.SetStatus(codes.Ok, "action successfully completed")
 
