@@ -243,3 +243,81 @@ func TestKubernetesContextActionnersDeclareNodePermission(t *testing.T) {
 		})
 	}
 }
+
+type useContextActionnerStub struct {
+	ran bool
+}
+
+func (a *useContextActionnerStub) Init() error { return nil }
+
+func (a *useContextActionnerStub) Run(_ *events.Event, _ *rules.Action) (utils.LogLine, *models.Data, error) {
+	a.ran = true
+	return utils.LogLine{Status: utils.SuccessStr}, nil, nil
+}
+
+func (a *useContextActionnerStub) CheckParameters(_ *rules.Action) error { return nil }
+
+func (a *useContextActionnerStub) Checks(_ *events.Event, _ *rules.Action) error { return nil }
+
+func (a *useContextActionnerStub) Information() models.Information {
+	return models.Information{
+		Name:       "withcontext",
+		FullName:   "tests:withcontext",
+		Category:   "tests",
+		UseContext: true,
+	}
+}
+
+func (a *useContextActionnerStub) Parameters() models.Parameters { return nil }
+
+func TestAddAdditionalContextsReportsUnknownContexts(t *testing.T) {
+	configuration.CreateConfiguration("")
+	metrics.Init()
+	shutdown, err := traces.SetupOTelSDK(context.Background())
+	if err != nil {
+		t.Fatalf("setup traces: %v", err)
+	}
+	t.Cleanup(func() { _ = shutdown(context.Background()) })
+
+	stub := &useContextActionnerStub{}
+	previous := defaultActionners
+	defaultActionners = &Actionners{stub}
+	t.Cleanup(func() { defaultActionners = previous })
+
+	action := &rules.Action{
+		Name:               "with context",
+		Actionner:          "tests:withcontext",
+		AdditionalContexts: []string{"not-a-context"},
+	}
+
+	err = addAdditionalContexts(context.Background(), action, &events.Event{})
+	if err == nil {
+		t.Fatal("expected an error for an unknown context, got nil")
+	}
+	if !strings.Contains(err.Error(), "not-a-context") {
+		t.Fatalf("expected the error to name the context, got %v", err)
+	}
+	if stub.ran {
+		t.Fatal("addAdditionalContexts must not run the actionner")
+	}
+}
+
+func TestAddAdditionalContextsIsANoOpWithoutContexts(t *testing.T) {
+	configuration.CreateConfiguration("")
+	metrics.Init()
+	shutdown, err := traces.SetupOTelSDK(context.Background())
+	if err != nil {
+		t.Fatalf("setup traces: %v", err)
+	}
+	t.Cleanup(func() { _ = shutdown(context.Background()) })
+
+	stub := &useContextActionnerStub{}
+	previous := defaultActionners
+	defaultActionners = &Actionners{stub}
+	t.Cleanup(func() { defaultActionners = previous })
+
+	action := &rules.Action{Name: "no context", Actionner: "tests:withcontext"}
+	if err := addAdditionalContexts(context.Background(), action, &events.Event{}); err != nil {
+		t.Fatalf("expected no error without additional contexts, got %v", err)
+	}
+}

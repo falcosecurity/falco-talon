@@ -162,6 +162,38 @@ func (actionners Actionners) FindActionner(fullname string) Actionner {
 	return nil
 }
 
+// addAdditionalContexts enriches the event with every context configured for
+// the action. Each failure is logged, and the first one is returned so the
+// caller can decide whether the action should still run.
+func addAdditionalContexts(mctx context.Context, action *rules.Action, event *events.Event) error {
+	actionner := ListDefaultActionners().FindActionner(action.GetActionner())
+	if actionner == nil || !actionner.Information().UseContext || len(action.GetAdditionalContexts()) == 0 {
+		return nil
+	}
+
+	var firstErr error
+	for _, i := range action.GetAdditionalContexts() {
+		elements, err := talonContext.GetContext(mctx, i, event)
+		if err != nil {
+			utils.PrintLog(utils.ErrorStr, utils.LogLine{
+				Message:   "context",
+				Context:   i,
+				Rule:      event.Rule,
+				Action:    action.GetName(),
+				Actionner: action.GetActionner(),
+				TraceID:   event.TraceID,
+				Error:     err.Error(),
+			})
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		event.AddContext(elements)
+	}
+	return firstErr
+}
+
 func runAction(mctx context.Context, rule *rules.Rule, action *rules.Action, event *events.Event) (err error) {
 	tracer := traces.GetTracer()
 
@@ -549,28 +581,11 @@ func handleEvent(config *configuration.Configuration, m nats.MessageWithContext)
 			e := new(events.Event)
 			*e = *event
 			i.AddFalcoTalonContext(e, a)
-			if ListDefaultActionners().FindActionner(a.GetActionner()).Information().UseContext &&
-				len(a.GetAdditionalContexts()) != 0 {
-				for _, j := range a.GetAdditionalContexts() {
-					elements, err := talonContext.GetContext(mctx, j, e)
-					if err != nil {
-						log := utils.LogLine{
-							Message:   "context",
-							Context:   j,
-							Rule:      e.Rule,
-							Action:    a.GetName(),
-							Actionner: a.GetActionner(),
-							TraceID:   e.TraceID,
-							Error:     err.Error(),
-						}
-						utils.PrintLog(utils.ErrorStr, log)
-						if a.IgnoreErrors != trueStr {
-							break
-						}
-					} else {
-						e.AddContext(elements)
-					}
-				}
+			// An action configured with additional contexts expects them: running
+			// it without is not what the rule asks for, so unless the action
+			// ignores errors the chain stops here.
+			if err := addAdditionalContexts(mctx, a, e); err != nil && a.IgnoreErrors != trueStr {
+				break
 			}
 			err := runAction(mctx, i, a, e)
 			if err != nil && a.IgnoreErrors != trueStr {
