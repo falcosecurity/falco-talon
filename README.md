@@ -104,7 +104,7 @@ The `/metrics` endpoint exposes some metrics in the Prometheus format. See [here
 
 ## Docker images
 
-The docker images for `falco-talon` are built using [ko](https://github.com/google/ko)
+The docker images for `falco-talon` are built using [ko](https://github.com/ko-build/ko)
 
 To generate the images to test locally you can run `mage buildImagesLocal`
 
