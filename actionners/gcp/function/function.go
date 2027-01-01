@@ -27,6 +27,7 @@ const (
 	Description   string = "Invoke a GCP function forwarding the Falco event payload"
 	Source        string = "any"
 	Continue      bool   = true
+	UseContext    bool   = true
 	AllowOutput   bool   = false
 	RequireOutput bool   = false
 	Permissions   string = `{
@@ -73,6 +74,7 @@ func (a Actionner) Information() models.Information {
 		Permissions:          Permissions,
 		Example:              Example,
 		Continue:             Continue,
+		UseContext:           UseContext,
 		AllowOutput:          AllowOutput,
 		RequireOutput:        RequireOutput,
 	}
