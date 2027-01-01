@@ -3,6 +3,7 @@ package context
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -14,6 +15,20 @@ import (
 
 	"github.com/falcosecurity/falco-talon/internal/context/kubernetes"
 	"github.com/falcosecurity/falco-talon/internal/events"
+)
+
+// Sources lists the contexts GetContext knows about, so rules can be validated
+// before they are loaded instead of failing on every matching event.
+var Sources = []string{awsSource, k8sNodeSource}
+
+// IsValidSource reports whether source is a context GetContext can fetch.
+func IsValidSource(source string) bool {
+	return slices.Contains(Sources, source)
+}
+
+const (
+	awsSource     = "aws"
+	k8sNodeSource = "k8snode"
 )
 
 func GetContext(actx context.Context, source string, event *events.Event) (map[string]any, error) {
@@ -28,9 +43,9 @@ func GetContext(actx context.Context, source string, event *events.Event) (map[s
 	var err error
 
 	switch source {
-	case "aws":
+	case awsSource:
 		context, err = aws.GetAwsContext(event)
-	case "k8snode":
+	case k8sNodeSource:
 		context, err = kubernetes.GetNodeContext(event)
 	default:
 		err = fmt.Errorf("unknown context '%v'", source)

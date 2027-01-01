@@ -1,7 +1,11 @@
 package cmd
 
 import (
+	"fmt"
+	"strings"
+
 	"github.com/falcosecurity/falco-talon/actionners"
+	talonContext "github.com/falcosecurity/falco-talon/internal/context"
 	ruleengine "github.com/falcosecurity/falco-talon/internal/rules"
 	"github.com/falcosecurity/falco-talon/outputs"
 	"github.com/falcosecurity/falco-talon/utils"
@@ -25,6 +29,19 @@ func validateRules(rules *[]*ruleengine.Rule) bool {
 				})
 				valid = false
 				continue
+			}
+
+			for _, c := range action.GetAdditionalContexts() {
+				if !talonContext.IsValidSource(c) {
+					utils.PrintLog(utils.ErrorStr, utils.LogLine{
+						Error:     fmt.Sprintf("unknown context '%v', known contexts are %v", c, strings.Join(talonContext.Sources, ", ")),
+						Rule:      rule.GetName(),
+						Action:    action.GetName(),
+						Actionner: action.GetActionner(),
+						Message:   rulesStr,
+					})
+					valid = false
+				}
 			}
 
 			if err := actionner.CheckParameters(action); err != nil {
