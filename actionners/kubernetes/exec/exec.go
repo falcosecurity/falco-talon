@@ -3,7 +3,6 @@ package exec
 import (
 	"bytes"
 	"fmt"
-	"os"
 
 	"github.com/falcosecurity/falco-talon/internal/events"
 	k8sChecks "github.com/falcosecurity/falco-talon/internal/kubernetes/checks"
@@ -133,8 +132,7 @@ func (a Actionner) Run(event *events.Event, action *rules.Action) (utils.LogLine
 	command := new(string)
 	*command = parameters.Command
 
-	event.ExportEnvVars()
-	*command = os.ExpandEnv(*command)
+	*command = event.ExpandVars(*command)
 
 	client := k8s.GetClient()
 

@@ -159,8 +159,7 @@ func (a Actionner) Run(event *events.Event, action *rules.Action) (utils.LogLine
 		*script = string(fileContent)
 	}
 
-	event.ExportEnvVars()
-	*script = os.ExpandEnv(*script)
+	*script = event.ExpandVars(*script)
 
 	client := k8s.GetClient()
 

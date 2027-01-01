@@ -170,26 +170,46 @@ func (event *Event) AddContext(elements map[string]any) {
 	}
 }
 
-func (event *Event) ExportEnvVars() {
+// vars returns the substitution variables of this event: its output fields,
+// the additional contexts that were fetched for it, and a few well known keys.
+func (event *Event) vars() map[string]string {
+	vars := make(map[string]string, len(event.OutputFields)+len(event.Context)+5)
 	for i, j := range event.OutputFields {
 		key := strings.ReplaceAll(strings.ToUpper(i), ".", "_")
 		key = strings.ReplaceAll(key, "[", "_")
 		key = strings.ReplaceAll(key, "]", "")
-		_ = os.Setenv(key, fmt.Sprintf("%v", j))
+		vars[key] = fmt.Sprintf("%v", j)
 	}
 	for i, j := range event.Context {
-		key := strings.ReplaceAll(strings.ToUpper(i), ".", "_")
-		_ = os.Setenv(key, fmt.Sprintf("%v", j))
+		vars[strings.ReplaceAll(strings.ToUpper(i), ".", "_")] = fmt.Sprintf("%v", j)
 	}
-	_ = os.Setenv("PRIORITY", event.Priority)
-	_ = os.Setenv("HOSTNAME", event.Hostname)
-	_ = os.Setenv("RULE", event.Rule)
-	_ = os.Setenv("SOURCE", event.Source)
-	var tags []string
+	vars["PRIORITY"] = event.Priority
+	vars["HOSTNAME"] = event.Hostname
+	vars["RULE"] = event.Rule
+	vars["SOURCE"] = event.Source
+	tags := make([]string, 0, len(event.Tags))
 	for _, i := range event.Tags {
 		tags = append(tags, fmt.Sprintf("%v", i))
 	}
-	_ = os.Setenv("TAGS", strings.Join(tags, ","))
+	vars["TAGS"] = strings.Join(tags, ",")
+	return vars
+}
+
+// ExpandVars replaces $VAR and ${VAR} in s with the variables of this event,
+// falling back to the process environment for anything it does not define.
+//
+// The substitution is local to the call on purpose. Exporting the fields to the
+// process environment instead, as this used to do, left them set for whatever
+// was handled next: an event that does not carry a given field would silently
+// reuse the value left by a previous one, from another pod.
+func (event *Event) ExpandVars(s string) string {
+	vars := event.vars()
+	return os.Expand(s, func(key string) string {
+		if v, ok := vars[key]; ok {
+			return v
+		}
+		return os.Getenv(key)
+	})
 }
 
 func (event *Event) String() string {

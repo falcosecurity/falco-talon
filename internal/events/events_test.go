@@ -79,3 +79,41 @@ func TestDecodeEventTrimsOutputPrefix(t *testing.T) {
 		}
 	}
 }
+
+func TestExpandVarsUsesTheEventFields(t *testing.T) {
+	event := &Event{
+		OutputFields: map[string]any{"fd.name": "/var/log/app.log", "proc.pid": 1234},
+		Context:      map[string]any{"node.hostname": "node-1"},
+		Priority:     "Warning",
+		Rule:         "Some rule",
+	}
+
+	got := event.ExpandVars("${FD_NAME} ${PROC_PID} ${NODE_HOSTNAME} ${PRIORITY}")
+	if want := "/var/log/app.log 1234 node-1 Warning"; got != want {
+		t.Fatalf("expected %q, got %q", want, got)
+	}
+}
+
+// TestExpandVarsDoesNotLeakBetweenEvents is the regression test: expanding for
+// one event must leave nothing behind for the next one, which may be about a
+// different pod and may not carry that field at all.
+func TestExpandVarsDoesNotLeakBetweenEvents(t *testing.T) {
+	first := &Event{OutputFields: map[string]any{"fd.name": "/tmp/attacker-controlled"}}
+	if got := first.ExpandVars("${FD_NAME}"); got != "/tmp/attacker-controlled" {
+		t.Fatalf("expected the field of the first event, got %q", got)
+	}
+
+	second := &Event{OutputFields: map[string]any{"k8s.pod.name": "other-pod"}}
+	if got := second.ExpandVars("${FD_NAME}"); got != "" {
+		t.Fatalf("expected an empty expansion for an event without fd.name, got %q", got)
+	}
+}
+
+func TestExpandVarsFallsBackToTheProcessEnvironment(t *testing.T) {
+	t.Setenv("TALON_TEST_OPERATOR_VAR", "from-the-environment")
+
+	event := &Event{OutputFields: map[string]any{"fd.name": "/tmp/a"}}
+	if got := event.ExpandVars("${TALON_TEST_OPERATOR_VAR}"); got != "from-the-environment" {
+		t.Fatalf("expected the process environment to still be used, got %q", got)
+	}
+}
