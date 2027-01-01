@@ -220,3 +220,26 @@ func TestDefaultActionnersUseContext(t *testing.T) {
 		})
 	}
 }
+
+func TestKubernetesContextActionnersDeclareNodePermission(t *testing.T) {
+	const nodeRule = `- apiGroups:
+  - ""
+  resources:
+  - nodes
+  verbs:
+  - get
+`
+
+	defaults := ListDefaultActionners()
+	for _, name := range []string{"kubernetes:exec", "kubernetes:script", "kubernetes:download"} {
+		t.Run(name, func(t *testing.T) {
+			a := defaults.FindActionner(name)
+			if a == nil {
+				t.Fatalf("actionner %q not found in ListDefaultActionners()", name)
+			}
+			if got := a.Information().Permissions; !strings.Contains(got, nodeRule) {
+				t.Fatalf("the k8snode context needs get on nodes, missing from the permissions of %s:\n%s", name, got)
+			}
+		})
+	}
+}
