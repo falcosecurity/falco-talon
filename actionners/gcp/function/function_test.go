@@ -53,3 +53,9 @@ func TestFunctionHTTPClient(t *testing.T) {
 		t.Errorf("fallback timeout = %v, want 10s", fallbackClient.Timeout)
 	}
 }
+
+func TestInformationUseContext(t *testing.T) {
+	if !(Actionner{}).Information().UseContext {
+		t.Fatal("Information().UseContext = false, want true: the event is forwarded with its context")
+	}
+}
