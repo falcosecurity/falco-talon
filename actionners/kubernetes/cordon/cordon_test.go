@@ -50,8 +50,8 @@ func TestCordonRun(t *testing.T) {
 	)
 
 	tests := []struct {
-		node            corev1.Node
 		name            string
+		node            corev1.Node
 		failPatchStatus int
 		wantErr         bool
 	}{
