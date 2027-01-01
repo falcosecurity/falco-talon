@@ -95,3 +95,10 @@ func TestRunReturnsFailureWhenPodDisappearsAfterChecks(t *testing.T) {
 		t.Fatalf("expected pod not found error, got: %v", err)
 	}
 }
+
+func TestInformationUseContext(t *testing.T) {
+	info := Actionner{}.Information()
+	if info.UseContext != UseContext {
+		t.Fatalf("Information().UseContext = %v, want %v", info.UseContext, UseContext)
+	}
+}

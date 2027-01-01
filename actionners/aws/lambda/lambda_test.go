@@ -202,3 +202,10 @@ func TestRunFunctionError(t *testing.T) {
 		})
 	}
 }
+
+func TestInformationUseContext(t *testing.T) {
+	info := Actionner{}.Information()
+	if info.UseContext != UseContext {
+		t.Fatalf("Information().UseContext = %v, want %v", info.UseContext, UseContext)
+	}
+}
