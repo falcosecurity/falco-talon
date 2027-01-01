@@ -100,14 +100,12 @@ func ListDefaultActionners() *Actionners {
 	return defaultActionners
 }
 
-func Init() error {
-	rules := rules.GetRules()
-
+func Init(enabledRules *[]*rules.Rule) error {
 	categories := map[string]bool{}
 	enabledCategories := map[string]bool{}
 
 	// list actionner categories to init
-	for _, i := range *rules {
+	for _, i := range *enabledRules {
 		for _, j := range i.Actions {
 			categories[j.GetActionnerCategory()] = true
 		}

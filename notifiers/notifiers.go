@@ -80,7 +80,7 @@ func (notifiers *Notifiers) FindNotifier(name string) Notifier {
 	return nil
 }
 
-func Init() {
+func Init(enabledRules *[]*rules.Rule) {
 	config := configuration.GetConfiguration()
 
 	specifiedNotifiers := map[string]bool{}
@@ -88,8 +88,7 @@ func Init() {
 	for _, i := range config.ListDefaultNotifiers() {
 		specifiedNotifiers[i] = true
 	}
-	rules := rules.GetRules()
-	for _, i := range *rules {
+	for _, i := range *enabledRules {
 		for _, j := range i.ListNotifiers() {
 			specifiedNotifiers[j] = true
 		}

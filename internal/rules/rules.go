@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"regexp"
 	"strings"
+	"sync"
 
 	yaml "gopkg.in/yaml.v3"
 
@@ -69,7 +70,12 @@ const (
 	errContinueSetting      string = "'continue' setting can be 'true' or 'false' only"
 )
 
-var rules *[]*Rule
+// rules is read by the event consumer while the rules watcher replaces it on
+// reload, so every access goes through rulesMutex.
+var (
+	rules      *[]*Rule
+	rulesMutex sync.RWMutex
+)
 
 var (
 	priorityCheckRegex       *regexp.Regexp
@@ -224,9 +230,16 @@ func ParseRules(files []string) *[]*Rule {
 		return nil
 	}
 
-	rules = r
+	return r
+}
 
-	return rules
+// SetRules publishes the rules used by the running engine. It is deliberately
+// separate from ParseRules so a caller can validate and initialize against the
+// parsed rules before making them live.
+func SetRules(r *[]*Rule) {
+	rulesMutex.Lock()
+	defer rulesMutex.Unlock()
+	rules = r
 }
 
 // parseOutputField splits a condition at its first operator, the value can contain '=' and '!' too
@@ -495,6 +508,8 @@ func (rule *Rule) setPriorityNumberComparator() error {
 }
 
 func GetRules() *[]*Rule {
+	rulesMutex.RLock()
+	defer rulesMutex.RUnlock()
 	return rules
 }
 
