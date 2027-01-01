@@ -70,14 +70,12 @@ func (outputs *Outputs) FindOutput(fullname string) Output {
 	return nil
 }
 
-func Init() error {
-	rules := rules.GetRules()
-
+func Init(enabledRules *[]*rules.Rule) error {
 	categories := map[string]bool{}
 	enabledCategories := map[string]bool{}
 
 	// list actionner categories to init
-	for _, i := range *rules {
+	for _, i := range *enabledRules {
 		for _, j := range i.Actions {
 			if j.GetOutput() != nil {
 				if o := ListDefaultOutputs().FindOutput(j.GetOutput().Target); o != nil {

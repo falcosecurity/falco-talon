@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/falcosecurity/falco-talon/internal/events"
@@ -465,4 +466,67 @@ func TestParseRulesInheritsOutputMapParametersWithoutPanicking(t *testing.T) {
 	if !ok || tags["env"] != "prod" || tags["owner"] != "platform" {
 		t.Fatalf("expected inherited output.parameters.tags={env:prod owner:platform}, got %#v", action.Output.Parameters["tags"])
 	}
+}
+
+func TestParseRulesDoesNotPublishTheRules(t *testing.T) {
+	previous := GetRules()
+
+	rulesFile := filepath.Join(t.TempDir(), "rules.yaml")
+	if err := os.WriteFile(rulesFile, []byte(`
+- action: Terminate Pod
+  actionner: kubernetes:terminate
+
+- rule: Not published by ParseRules
+  match:
+    rules:
+      - Test
+  actions:
+    - action: Terminate Pod
+`), 0o600); err != nil {
+		t.Fatalf("write rules file: %v", err)
+	}
+
+	parsed := ParseRules([]string{rulesFile})
+	if parsed == nil || len(*parsed) != 1 {
+		t.Fatalf("expected 1 parsed rule, got %#v", parsed)
+	}
+
+	if GetRules() != previous {
+		t.Fatal("ParseRules must not publish the rules, SetRules does")
+	}
+
+	SetRules(parsed)
+	t.Cleanup(func() { SetRules(previous) })
+
+	if GetRules() != parsed {
+		t.Fatal("expected SetRules to publish the parsed rules")
+	}
+}
+
+func TestRulesAccessIsSynchronized(t *testing.T) {
+	previous := GetRules()
+	t.Cleanup(func() { SetRules(previous) })
+
+	first := &[]*Rule{{Name: "first"}}
+	second := &[]*Rule{{Name: "second"}}
+
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(2)
+		go func(i int) {
+			defer wg.Done()
+			if i%2 == 0 {
+				SetRules(first)
+			} else {
+				SetRules(second)
+			}
+		}(i)
+		go func() {
+			defer wg.Done()
+			if r := GetRules(); r == nil {
+				t.Error("GetRules returned nil")
+			}
+		}()
+	}
+	wg.Wait()
 }

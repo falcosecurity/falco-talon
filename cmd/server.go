@@ -48,17 +48,20 @@ var serverCmd = &cobra.Command{
 		}
 
 		// init actionners
-		if err := actionners.Init(); err != nil {
+		if err := actionners.Init(rules); err != nil {
 			utils.PrintLog(utils.FatalStr, utils.LogLine{Error: err.Error(), Message: actionnersStr})
 		}
 
 		// init outputs
-		if err := outputs.Init(); err != nil {
+		if err := outputs.Init(rules); err != nil {
 			utils.PrintLog(utils.FatalStr, utils.LogLine{Error: err.Error(), Message: outputsStr})
 		}
 
 		// init notifiers
-		notifiers.Init()
+		notifiers.Init(rules)
+
+		// the rules only become live once everything they need is initialized
+		ruleengine.SetRules(rules)
 
 		if rules != nil {
 			utils.PrintLog(utils.InfoStr, utils.LogLine{Result: fmt.Sprintf("%v rule(s) has/have been successfully loaded", len(*rules)), Message: initStr})
@@ -111,12 +114,20 @@ var serverCmd = &cobra.Command{
 									utils.PrintLog(utils.ErrorStr, utils.LogLine{Error: invalidRulesStr, Message: rulesStr})
 									break
 								}
-								utils.PrintLog(utils.InfoStr, utils.LogLine{Result: fmt.Sprintf("%v rules have been successfully loaded", len(*newRules)), Message: rulesStr})
-								rules = newRules
-								if err := actionners.Init(); err != nil {
+								// Everything the new rules need is initialized
+								// before they are published, so a failure here
+								// leaves the previous ones running.
+								if err := actionners.Init(newRules); err != nil {
 									utils.PrintLog(utils.ErrorStr, utils.LogLine{Error: err.Error(), Message: actionnersStr})
 									break
 								}
+								if err := outputs.Init(newRules); err != nil {
+									utils.PrintLog(utils.ErrorStr, utils.LogLine{Error: err.Error(), Message: outputsStr})
+									break
+								}
+								notifiers.Init(newRules)
+								ruleengine.SetRules(newRules)
+								utils.PrintLog(utils.InfoStr, utils.LogLine{Result: fmt.Sprintf("%v rules have been successfully loaded", len(*newRules)), Message: rulesStr})
 							}
 						}
 					case err := <-watcher.Errors:
