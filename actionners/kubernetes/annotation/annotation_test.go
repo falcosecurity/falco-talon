@@ -252,7 +252,6 @@ func TestRemoveAnnotations(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			a := Actionner{client: &k8s.Client{Clientset: cs}}
 			event := &events.Event{
 				OutputFields: map[string]any{
 					"k8s.ns.name":  "default",
@@ -266,7 +265,7 @@ func TestRemoveAnnotations(t *testing.T) {
 				},
 			}
 
-			res, _, err := a.Run(event, action)
+			res, _, err := Register().RunWithClient(k8s.Client{Clientset: cs}, event, action)
 			if tt.failMergePatch422 {
 				if err == nil {
 					t.Fatalf("expected error on 422 patch failure, got nil")

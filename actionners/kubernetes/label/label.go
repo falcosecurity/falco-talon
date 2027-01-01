@@ -73,9 +73,7 @@ const (
 	nodeStr        = "node"
 )
 
-type Actionner struct {
-	client *k8s.Client
-}
+type Actionner struct{}
 
 func Register() *Actionner {
 	return new(Actionner)
@@ -112,6 +110,11 @@ func (a Actionner) Checks(event *events.Event, _ *rules.Action) error {
 }
 
 func (a Actionner) Run(event *events.Event, action *rules.Action) (utils.LogLine, *models.Data, error) {
+	client := k8s.GetClient()
+	return a.RunWithClient(*client, event, action)
+}
+
+func (a Actionner) RunWithClient(client k8s.Client, event *events.Event, action *rules.Action) (utils.LogLine, *models.Data, error) {
 	podName := event.GetPodName()
 	namespace := event.GetNamespaceName()
 
@@ -127,11 +130,6 @@ func (a Actionner) Run(event *events.Event, action *rules.Action) (utils.LogLine
 			Error:   err.Error(),
 			Status:  utils.FailureStr,
 		}, nil, err
-	}
-
-	client := a.client
-	if client == nil {
-		client = k8s.GetClient()
 	}
 
 	var kind string
