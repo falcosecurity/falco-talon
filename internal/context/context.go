@@ -29,7 +29,7 @@ func GetContext(actx context.Context, source string, event *events.Event) (map[s
 
 	switch source {
 	case "aws":
-		context, err = aws.GetAwsContext(event)
+		context, err = aws.GetAwsContext(actx, event)
 	case "k8snode":
 		context, err = kubernetes.GetNodeContext(event)
 	default:
