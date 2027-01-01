@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/falcosecurity/falco-talon/configuration"
 	"github.com/falcosecurity/falco-talon/internal/events"
@@ -15,6 +16,7 @@ import (
 	"github.com/falcosecurity/falco-talon/internal/otlp/metrics"
 	"github.com/falcosecurity/falco-talon/internal/otlp/traces"
 	"github.com/falcosecurity/falco-talon/internal/rules"
+	"github.com/falcosecurity/falco-talon/notifiers"
 	"github.com/falcosecurity/falco-talon/utils"
 )
 
@@ -190,5 +192,142 @@ func TestHandleEventPreservesLargeOutputFieldNumbers(t *testing.T) {
 	}
 	if got := fmt.Sprintf("%v", stub.received.OutputFields["evt.time"]); got != "1766945163123456789" {
 		t.Fatalf("expected evt.time=1766945163123456789, got %q", got)
+	}
+}
+
+type logLineActionnerStub struct {
+	log utils.LogLine
+}
+
+func (a logLineActionnerStub) Init() error { return nil }
+
+func (a logLineActionnerStub) Run(_ *events.Event, _ *rules.Action) (utils.LogLine, *models.Data, error) {
+	return a.log, nil, nil
+}
+
+func (a logLineActionnerStub) CheckParameters(_ *rules.Action) error { return nil }
+
+func (a logLineActionnerStub) Checks(_ *events.Event, _ *rules.Action) error { return nil }
+
+func (a logLineActionnerStub) Information() models.Information {
+	return models.Information{
+		Name:     "logline",
+		FullName: "tests:logline",
+		Category: "tests",
+	}
+}
+
+func (a logLineActionnerStub) Parameters() models.Parameters { return nil }
+
+type captureNotifierStub struct {
+	ch chan utils.LogLine
+}
+
+func (n captureNotifierStub) Init(_ map[string]any) error { return nil }
+
+func (n captureNotifierStub) Run(log utils.LogLine) error {
+	n.ch <- log
+	return nil
+}
+
+func (n captureNotifierStub) Information() models.Information {
+	return models.Information{Name: "capture"}
+}
+
+func (n captureNotifierStub) Parameters() models.Parameters { return nil }
+
+func TestRunActionPreservesStatusAndResult(t *testing.T) {
+	configuration.CreateConfiguration("")
+	metrics.Init()
+	shutdown, err := traces.SetupOTelSDK(context.Background())
+	if err != nil {
+		t.Fatalf("setup traces: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = shutdown(context.Background())
+	})
+
+	tests := []struct {
+		name       string
+		wantStatus string
+		wantOutput string
+		wantResult string
+		returned   utils.LogLine
+	}{
+		{
+			name:       "ignored status with output",
+			returned:   utils.LogLine{Status: "ignored", Output: "no matching PDB"},
+			wantStatus: "ignored",
+			wantOutput: "no matching PDB",
+		},
+		{
+			name:       "ignored status with result",
+			returned:   utils.LogLine{Status: "ignored", Result: "the pod 'demo' in the namespace 'default' belongs to a DaemonSet and will be ignored."},
+			wantStatus: "ignored",
+			wantResult: "the pod 'demo' in the namespace 'default' belongs to a DaemonSet and will be ignored.",
+		},
+		{
+			name:       "empty status defaults to success",
+			returned:   utils.LogLine{Output: "done"},
+			wantStatus: utils.SuccessStr,
+			wantOutput: "done",
+		},
+		{
+			name:       "explicit success status preserved",
+			returned:   utils.LogLine{Status: utils.SuccessStr, Output: "terminated"},
+			wantStatus: utils.SuccessStr,
+			wantOutput: "terminated",
+		},
+	}
+
+	ch := make(chan utils.LogLine, 1)
+	defaultNotifiers := notifiers.ListDefaultNotifiers()
+	previousNotifiers := append(notifiers.Notifiers(nil), *defaultNotifiers...)
+	defaultNotifiers.Add(captureNotifierStub{ch: ch})
+	t.Cleanup(func() {
+		*defaultNotifiers = previousNotifiers
+	})
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			previousEnabled := enabledActionners
+			enabledActionners = &Actionners{logLineActionnerStub{log: tc.returned}}
+			t.Cleanup(func() {
+				enabledActionners = previousEnabled
+			})
+
+			action := &rules.Action{
+				Name:         "test-action",
+				Actionner:    "tests:logline",
+				Continue:     falseStr,
+				IgnoreErrors: falseStr,
+			}
+			rule := &rules.Rule{
+				Name:      "test-rule",
+				Notifiers: []string{"capture"},
+			}
+			event := &events.Event{Output: "event", TraceID: "trace-id"}
+
+			if err := runAction(context.Background(), rule, action, event); err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			var got utils.LogLine
+			select {
+			case got = <-ch:
+			case <-time.After(5 * time.Second):
+				t.Fatal("timed out waiting for notifier")
+			}
+
+			if got.Status != tc.wantStatus {
+				t.Errorf("log.Status = %q, want %q", got.Status, tc.wantStatus)
+			}
+			if got.Output != tc.wantOutput {
+				t.Errorf("log.Output = %q, want %q", got.Output, tc.wantOutput)
+			}
+			if got.Result != tc.wantResult {
+				t.Errorf("log.Result = %q, want %q", got.Result, tc.wantResult)
+			}
+		})
 	}
 }
