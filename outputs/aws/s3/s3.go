@@ -41,16 +41,16 @@ const (
     }
   ]
 }`
-	Example string = `- action: Get logs of the pod
+	Example string = `- action: Download a file from the pod
   actionner: kubernetes:download
   parameters:
-    tail_lines: 200
+    file: "${FD_NAME}"
   output:
     target: aws:s3
     parameters:
       bucket: falco-talon
       prefix: files
-	  region: eu-west-1
+      region: eu-west-1
 `
 )
 

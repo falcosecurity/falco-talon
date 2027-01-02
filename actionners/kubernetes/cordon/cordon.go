@@ -45,11 +45,8 @@ rules:
   - update
   - patch
 `
-	Example string = `- action: Exec a command into the pod
-  actionner: kubernetes:exec
-  parameters:
-    shell: /bin/bash
-    command: "cat ${FD_NAME}"
+	Example string = `- action: Cordon the node
+  actionner: kubernetes:cordon
 `
 )
 

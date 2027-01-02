@@ -57,7 +57,7 @@ rules:
       ps awxuf
       netstat -lpauten
       top -n 1
-      cat ${FD_NAME}      
+      cat ${FD_NAME}
 `
 )
 
