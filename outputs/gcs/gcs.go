@@ -23,10 +23,10 @@ const (
 - storage.objects.get
 - storage.objects.list
 - storage.objects.update`
-	Example string = `- action: Get logs of the pod
+	Example string = `- action: Download a file from the pod
   actionner: kubernetes:download
   parameters:
-    tail_lines: 200
+    file: "${FD_NAME}"
   output:
     target: gcp:gcs
     parameters:

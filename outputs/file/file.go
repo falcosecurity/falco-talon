@@ -17,10 +17,10 @@ const (
 	Category    string = "local"
 	Description string = "Store on local file system"
 	Permissions string = ``
-	Example     string = `- action: Get logs of the pod
+	Example     string = `- action: Download a file from the pod
   actionner: kubernetes:download
   parameters:
-    tail_lines: 200
+    file: "${FD_NAME}"
   output:
     target: local:file
     parameters:

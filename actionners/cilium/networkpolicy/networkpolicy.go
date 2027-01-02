@@ -79,14 +79,14 @@ rules:
   - get
 `
 	Example string = `- action: Create Cilium netpol
-actionner: cilium:networkpolicy
-parameters:
-  allow_cidr:
-    - "192.168.1.0/24"
-    - "172.17.0.0/16"
-  allow_namespaces:
-    - "green-ns"
-    - "blue-ns"
+  actionner: cilium:networkpolicy
+  parameters:
+    allow_cidr:
+      - "192.168.1.0/24"
+      - "172.17.0.0/16"
+    allow_namespaces:
+      - "green-ns"
+      - "blue-ns"
 `
 )
 
