@@ -38,18 +38,16 @@ func Init() error {
 
 	once.Do(func() {
 		awsConfig := configuration.GetConfiguration().AwsConfig
-		var cfg aws.Config
-		var err error
 
-		if awsConfig.AccessKey != "" && awsConfig.SecretKey != "" && awsConfig.Region != "" {
-			cfg, err = config.LoadDefaultConfig(
-				context.TODO(),
-				config.WithRegion(awsConfig.Region),
-				config.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(awsConfig.AccessKey, awsConfig.SecretKey, "")),
-			)
-		} else {
-			cfg, err = config.LoadDefaultConfig(context.TODO())
+		var opts []func(*config.LoadOptions) error
+		if awsConfig.Region != "" {
+			opts = append(opts, config.WithRegion(awsConfig.Region))
 		}
+		if awsConfig.AccessKey != "" && awsConfig.SecretKey != "" {
+			opts = append(opts, config.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(awsConfig.AccessKey, awsConfig.SecretKey, "")))
+		}
+
+		cfg, err := config.LoadDefaultConfig(context.TODO(), opts...)
 		if err != nil {
 			initErr = err
 			return
