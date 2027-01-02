@@ -42,3 +42,25 @@ func TestSetFieldsSetsMapStringFieldFromMapString(t *testing.T) {
 		t.Fatalf("expected X-Test header to be preserved, got %q", got)
 	}
 }
+
+func TestHostCIDR(t *testing.T) {
+	for ip, want := range map[string]string{
+		"203.0.113.7":        "203.0.113.7/32",
+		"2001:db8::1":        "2001:db8::1/128",
+		"::ffff:203.0.113.7": "203.0.113.7/32",
+	} {
+		got, err := HostCIDR(ip)
+		if err != nil {
+			t.Errorf("HostCIDR(%q): %v", ip, err)
+		}
+		if got != want {
+			t.Errorf("HostCIDR(%q) = %q, want %q", ip, got, want)
+		}
+	}
+
+	for _, ip := range []string{"", "example.com", "203.0.113.0/24"} {
+		if got, err := HostCIDR(ip); err == nil {
+			t.Errorf("HostCIDR(%q) = %q, want an error", ip, got)
+		}
+	}
+}

@@ -100,7 +100,6 @@ type Parameters struct {
 }
 
 const (
-	mask32            string = "/32"
 	managedByStr      string = "app.k8s.io/managed-by"
 	netpolDescription string = "Network policy created by Falco Talon"
 	anyCIDR                  = "0.0.0.0/0"
@@ -282,7 +281,18 @@ func (a Actionner) Run(event *events.Event, action *rules.Action) (utils.LogLine
 		allowNamespacesRule = createAllowNamespaceEgressRule(parameters)
 	}
 
-	denyRule := createDenyEgressRule([]string{event.GetRemoteIP() + mask32})
+	remoteCIDR, err := utils.HostCIDR(event.GetRemoteIP())
+	if err != nil {
+		return utils.LogLine{
+				Objects: objects,
+				Error:   err.Error(),
+				Status:  utils.FailureStr,
+			},
+			nil,
+			err
+	}
+
+	denyRule := createDenyEgressRule([]string{remoteCIDR})
 	if denyRule == nil {
 		err2 := fmt.Errorf("can't create deny rule for the networkpolicy '%v' in the namespace '%v'", owner, namespace)
 		return utils.LogLine{
@@ -339,7 +349,7 @@ func (a Actionner) Run(event *events.Event, action *rules.Action) (utils.LogLine
 	payload.Spec.Egress = netpol.Spec.Egress
 	payload.Spec.EgressDeny = netpol.Spec.EgressDeny
 
-	denyRule = createDenyEgressRule([]string{event.GetRemoteIP() + mask32})
+	denyRule = createDenyEgressRule([]string{remoteCIDR})
 
 	if !denyEgressRuleExists(payload.Spec.EgressDeny, denyRule) {
 		payload.Spec.EgressDeny = append(payload.Spec.EgressDeny, *denyRule)

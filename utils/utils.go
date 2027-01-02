@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"os"
 	"reflect"
 	"regexp"
@@ -316,6 +317,17 @@ func GetLocalIP() *string {
 		}
 	}
 	return localIP
+}
+
+// HostCIDR returns the CIDR which contains only the given IP
+func HostCIDR(ip string) (string, error) {
+	addr, err := netip.ParseAddr(ip)
+	if err != nil {
+		return "", fmt.Errorf("wrong IP '%v'", ip)
+	}
+	// an IPv4-mapped IPv6 address is an IPv4 one
+	addr = addr.Unmap()
+	return netip.PrefixFrom(addr, addr.BitLen()).String(), nil
 }
 
 func Pointer[T any](d T) *T {
