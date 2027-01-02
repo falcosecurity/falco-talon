@@ -99,7 +99,6 @@ type Parameters struct {
 	Order           int      `mapstructure:"order" validate:"omitempty"`
 }
 
-const mask32 string = "/32"
 const managedByStr string = "app.k8s.io/managed-by"
 const anyCIDR string = "0.0.0.0/0"
 const actionAllow networkingv3.Action = "Allow"
@@ -260,39 +259,32 @@ func (a Actionner) Run(event *events.Event, action *rules.Action) (utils.LogLine
 
 	payload.Spec.Selector = strings.TrimSuffix(selector, " && ")
 
-	var allowCIDRRule, allowNamespacesRule *networkingv3.Rule
+	var allowCIDRRules []networkingv3.Rule
+	var allowNamespacesRule *networkingv3.Rule
 
 	if parameters.AllowCIDR == nil && parameters.AllowNamespaces == nil {
-		allowCIDRRule = &networkingv3.Rule{
-			Action: actionAllow,
-			Destination: networkingv3.EntityRule{
-				Nets: []string{anyCIDR},
-			},
-		}
+		allowCIDRRules = createCIDREgressRules(actionAllow, []string{anyCIDR})
 		allowNamespacesRule = nil
 	} else {
-		allowCIDRRule = createAllowCIDREgressRule(&parameters)
+		allowCIDRRules = createCIDREgressRules(actionAllow, parameters.AllowCIDR)
 		allowNamespacesRule = createAllowNamespaceEgressRule(&parameters)
 	}
 
-	denyRule := createDenyEgressRule([]string{event.GetRemoteIP() + mask32})
-	if denyRule == nil {
-		err2 := fmt.Errorf("can't create the rule for the networkpolicy '%v' in the namespace '%v'", owner, namespace)
+	remoteCIDR, err := utils.HostCIDR(event.GetRemoteIP())
+	if err != nil {
 		return utils.LogLine{
 			Objects: objects,
-			Error:   err2.Error(),
+			Error:   err.Error(),
 			Status:  utils.FailureStr,
-		}, nil, err2
+		}, nil, err
 	}
 
 	var output string
 	var netpol *networkingv3.NetworkPolicy
 	netpol, err = calicoClient.ProjectcalicoV3().NetworkPolicies(namespace).Get(context.Background(), owner, metav1.GetOptions{})
 	if errorsv1.IsNotFound(err) {
-		payload.Spec.Egress = []networkingv3.Rule{*denyRule}
-		if allowCIDRRule != nil {
-			payload.Spec.Egress = append(payload.Spec.Egress, *allowCIDRRule)
-		}
+		payload.Spec.Egress = createCIDREgressRules(actionDeny, []string{remoteCIDR})
+		payload.Spec.Egress = append(payload.Spec.Egress, allowCIDRRules...)
 		if allowNamespacesRule != nil {
 			payload.Spec.Egress = append(payload.Spec.Egress, *allowNamespacesRule)
 		}
@@ -329,13 +321,10 @@ func (a Actionner) Run(event *events.Event, action *rules.Action) (utils.LogLine
 			denyCIDR = append(denyCIDR, i.Destination.Nets...)
 		}
 	}
-	denyCIDR = append(denyCIDR, event.GetRemoteIP()+mask32)
+	denyCIDR = append(denyCIDR, remoteCIDR)
 	denyCIDR = utils.Deduplicate(denyCIDR)
-	denyRule = createDenyEgressRule(denyCIDR)
-	payload.Spec.Egress = []networkingv3.Rule{*denyRule}
-	if allowCIDRRule != nil {
-		payload.Spec.Egress = append(payload.Spec.Egress, *allowCIDRRule)
-	}
+	payload.Spec.Egress = createCIDREgressRules(actionDeny, denyCIDR)
+	payload.Spec.Egress = append(payload.Spec.Egress, allowCIDRRules...)
 	if allowNamespacesRule != nil {
 		payload.Spec.Egress = append(payload.Spec.Egress, *allowNamespacesRule)
 	}
@@ -357,19 +346,28 @@ func (a Actionner) Run(event *events.Event, action *rules.Action) (utils.LogLine
 	}, nil, nil
 }
 
-func createAllowCIDREgressRule(parameters *Parameters) *networkingv3.Rule {
-	if len(parameters.AllowCIDR) == 0 {
-		return nil
+// createCIDREgressRules returns one rule per IP family, Calico rejects the rules with both IPv4 and IPv6 CIDRs
+func createCIDREgressRules(action networkingv3.Action, cidrs []string) []networkingv3.Rule {
+	var ipv4, ipv6 []string
+	for _, i := range cidrs {
+		if ip, _, err := net.ParseCIDR(i); err == nil && ip.To4() == nil {
+			ipv6 = append(ipv6, i)
+		} else {
+			ipv4 = append(ipv4, i)
+		}
 	}
 
-	rule := networkingv3.Rule{
-		Action:      actionAllow,
-		Destination: networkingv3.EntityRule{},
+	var egressRules []networkingv3.Rule
+	for _, nets := range [][]string{ipv4, ipv6} {
+		if len(nets) != 0 {
+			egressRules = append(egressRules, networkingv3.Rule{
+				Action:      action,
+				Destination: networkingv3.EntityRule{Nets: nets},
+			})
+		}
 	}
 
-	rule.Destination.Nets = append(rule.Destination.Nets, parameters.AllowCIDR...)
-
-	return &rule
+	return egressRules
 }
 
 func createAllowNamespaceEgressRule(parameters *Parameters) *networkingv3.Rule {
@@ -392,17 +390,6 @@ func createAllowNamespaceEgressRule(parameters *Parameters) *networkingv3.Rule {
 	rule.Destination.NamespaceSelector = selector
 
 	return &rule
-}
-
-func createDenyEgressRule(ips []string) *networkingv3.Rule {
-	r := networkingv3.Rule{
-		Action: actionDeny,
-		Destination: networkingv3.EntityRule{
-			Nets: ips,
-		},
-	}
-
-	return &r
 }
 
 func (a Actionner) CheckParameters(action *rules.Action) error {

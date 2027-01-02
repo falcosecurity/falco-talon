@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	v2 "github.com/cilium/cilium/pkg/k8s/apis/cilium.io/v2"
@@ -342,5 +343,88 @@ func TestRunUpdatesPolicyWithEmptyRules(t *testing.T) {
 	}
 	if len(updated.Spec.Egress) != 2 {
 		t.Errorf("expected 2 Egress rules when existing slice is empty, got %d", len(updated.Spec.Egress))
+	}
+}
+
+// TestRunDeniesOnlyTheRemoteIPs runs the action once per IP, the first run creates the policy and the next ones update it
+func TestRunDeniesOnlyTheRemoteIPs(t *testing.T) {
+	const policiesPath = "/apis/cilium.io/v2/namespaces/shop/ciliumnetworkpolicies"
+	var stored *v2.CiliumNetworkPolicy
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/v1/namespaces/shop/pods/web":
+			_ = json.NewEncoder(w).Encode(corev1.Pod{
+				TypeMeta:   metav1.TypeMeta{APIVersion: "v1", Kind: "Pod"},
+				ObjectMeta: metav1.ObjectMeta{Name: "web", Namespace: "shop", Labels: map[string]string{"app": "web"}},
+			})
+			return
+		case "POST " + policiesPath, "PUT " + policiesPath + "/web":
+			stored = new(v2.CiliumNetworkPolicy)
+			if err := json.NewDecoder(r.Body).Decode(stored); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+		}
+		if stored == nil {
+			w.WriteHeader(http.StatusNotFound)
+			_ = json.NewEncoder(w).Encode(metav1.Status{
+				TypeMeta: metav1.TypeMeta{APIVersion: "v1", Kind: "Status"},
+				Status:   metav1.StatusFailure,
+				Reason:   metav1.StatusReasonNotFound,
+				Code:     http.StatusNotFound,
+			})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(stored)
+	}))
+	defer server.Close()
+
+	kubeconfig := filepath.Join(t.TempDir(), "kubeconfig")
+	content := `{"apiVersion":"v1","kind":"Config","current-context":"c",
+"clusters":[{"name":"c","cluster":{"server":"` + server.URL + `"}}],
+"contexts":[{"name":"c","context":{"cluster":"c"}}]}`
+	if err := os.WriteFile(kubeconfig, []byte(content), 0o600); err != nil {
+		t.Fatalf("write kubeconfig: %v", err)
+	}
+	configuration.GetConfiguration().KubeConfig = kubeconfig
+	if err := Register().Init(); err != nil {
+		t.Fatalf("init: %v", err)
+	}
+	restCfg, err := clientcmd.BuildConfigFromFlags("", kubeconfig)
+	if err != nil {
+		t.Fatalf("build rest config: %v", err)
+	}
+	k8s.GetClient().Clientset, err = k8sclient.NewForConfig(restCfg)
+	if err != nil {
+		t.Fatalf("new k8s clientset: %v", err)
+	}
+
+	action := &rules.Action{Parameters: map[string]any{"allow_cidr": []string{"0.0.0.0/0", "::/0"}}}
+	var want []string
+	for _, remote := range []struct{ ip, cidr string }{
+		{"2001:db8::1", "2001:db8::1/128"},
+		{"2001:db8::2", "2001:db8::2/128"},
+		{"203.0.113.7", "203.0.113.7/32"},
+	} {
+		event := &events.Event{OutputFields: map[string]any{
+			"k8s.pod.name": "web", "k8s.ns.name": "shop", "fd.rip": remote.ip,
+		}}
+		if _, _, err := Register().Run(event, action); err != nil {
+			t.Fatalf("run (%v): %v", remote.ip, err)
+		}
+
+		parsed, err := stored.Parse()
+		if err != nil {
+			t.Fatalf("parse the policy: %v", err)
+		}
+		var got []string
+		for _, rule := range parsed[0].EgressDeny {
+			got = append(got, rule.ToCIDR.StringSlice()...)
+		}
+		want = append(want, remote.cidr)
+		if !slices.Equal(got, want) {
+			t.Errorf("denied CIDRs after the event for %v: got %v, want %v", remote.ip, got, want)
+		}
 	}
 }
