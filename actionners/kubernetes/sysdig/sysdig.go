@@ -228,7 +228,7 @@ func (a Actionner) Run(event *events.Event, action *rules.Action) (utils.LogLine
 		}
 	}
 
-	command := []string{"tee", scriptPath, "/dev/null"}
+	command := []string{"tee", scriptPath}
 	sysdigCmd := fmt.Sprintf("sysdig --modern-bpf --cri /run/containerd/containerd.sock -M %v -s %v -z -w /tmp/sysdig.scap.gz", parameters.Duration, parameters.BufferSize)
 	if parameters.Scope == defaultScope {
 		containers := []string{}
